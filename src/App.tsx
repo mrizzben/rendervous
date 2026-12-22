@@ -25,6 +25,7 @@ import {
   measureImage,
   pollUntil,
   restoreRevision,
+  renameDesign,
   renameProject,
   setDesignArchived,
   setProjectArchived,
@@ -90,6 +91,8 @@ export default function App() {
     [models, modelId],
   );
 
+  const activeProject =
+    projects.find((p) => p.id === projectId) ?? null;
   const activeDesign = designs.find((d) => d.id === designId) ?? null;
   const activeViz = activeDesign?.visualizations[0] ?? null;
   const revisions: Revision[] = activeViz?.revisions ?? [];
@@ -207,8 +210,9 @@ export default function App() {
     setBanner("");
     try {
       const isFirst = designs.length === 0;
+      const fileName = file.name.replace(/\.[^.]+$/, "").trim() || "Reference";
       const [d, dims] = await Promise.all([
-        uploadDesign(projectId, isFirst ? "Reference" : file.name, file),
+        uploadDesign(projectId, isFirst ? "Reference" : fileName, file),
         measureImage(file).catch(() => null),
       ]);
       setDesignRatio(dims?.ratio ?? null);
@@ -391,6 +395,15 @@ export default function App() {
     }
   };
 
+  const handleRenameDesign = async (id: number, name: string) => {
+    try {
+      await renameDesign(id, name);
+      await reload();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const handleDeleteDesign = async (id: number) => {
     const d = designs.find((x) => x.id === id);
     if (
@@ -485,6 +498,7 @@ export default function App() {
         modelId={modelId}
         onModelChange={setModelId}
         serverKey={serverKey}
+        projectName={activeProject?.name ?? null}
         onKeyChange={bumpKeyTick}
       />
 
@@ -505,6 +519,7 @@ export default function App() {
           onDeleteProject={handleDeleteProject}
           onArchiveDesign={handleArchiveDesign}
           onDeleteDesign={handleDeleteDesign}
+          onRenameDesign={handleRenameDesign}
         />
 
         <div className="stage-col">
@@ -551,10 +566,14 @@ export default function App() {
             currentId={currentId}
             compare={compareIds}
             deleting={deleting}
+            vizSettings={activeViz?.settings ?? null}
             onSetCurrent={handleSetCurrent}
             onBranch={(id) => runRender(id)}
             onCompare={toggleCompare}
             onDelete={handleDelete}
+            onReuseSettings={(s) =>
+              setSettings({ ...DEFAULT_SETTINGS, ...s })
+            }
           />
         </div>
 

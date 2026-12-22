@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from . import db, geometry, model_catalog, prompt_builder
 from . import openrouter as or_
 
+
 def _refresh_model_catalog(stop: threading.Event) -> None:
     logger = logging.getLogger(__name__)
     cache_path = Path(db.DATA_DIR) / "models_catalog.json"
@@ -578,6 +579,20 @@ async def upload_design(
     path = _save_bytes(data, ext)
     did = db.create_design(project_id, name.strip() or "Reference", path)
     return {"id": did, "name": name, "image_url": _image_url(path)}
+
+
+class DesignRename(BaseModel):
+    name: str
+
+
+@app.patch("/api/designs/{design_id}")
+def rename_design(design_id: int, req: DesignRename):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name cannot be empty")
+    if not db.update_design(design_id, name):
+        raise HTTPException(status_code=404, detail="design not found")
+    return {"ok": True, "id": design_id, "name": name}
 
 
 @app.post("/api/designs/{design_id}/archive")

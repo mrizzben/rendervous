@@ -43,6 +43,7 @@ export interface ProjectSummary {
   created_at: string;
   design_count: number;
   visualization_count: number;
+  render_count: number;
   archived: boolean;
 }
 
@@ -52,7 +53,15 @@ export interface Revision {
   label: string;
   prompt: string;
   model: string | null;
-  params: Job["params"] | null;
+  params:
+    | (Job["params"] & {
+        aspect_ratio?: string | null;
+        settings?: Partial<Settings>;
+        edit?: { instruction?: string; kind?: string } | null;
+        edit_kind?: string;
+        tools?: Record<string, unknown>;
+      })
+    | null;
   image_url: string | null;
   created_at: string;
 }
@@ -300,6 +309,13 @@ export function deleteProject(id: number): Promise<unknown> {
   return jfetch<unknown>(`/api/projects/${id}`, { method: "DELETE" });
 }
 
+export function renameDesign(id: number, name: string): Promise<unknown> {
+  return jfetch<unknown>(`/api/designs/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function setDesignArchived(
   id: number,
   archived: boolean,
@@ -498,6 +514,17 @@ export function shortModel(id: string): string {
 export function fmtDate(iso: string): string {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+
+export function fmtDay(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(d.getTime())
+    ? iso
+    : d.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
 }
 
 export type { ApiDesign };

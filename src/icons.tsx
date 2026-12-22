@@ -135,6 +135,20 @@ export const SparklesIcon = (p: P) => (
   </Icon>
 );
 
+export const InfoIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5" />
+    <path d="M12 7.5v.01" />
+  </Icon>
+);
+
+export const ChevronDownIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+
 export const DotsIcon = (p: P) => (
   <Icon {...p}>
     <circle cx="12" cy="4" r="1" fill="currentColor" stroke="none" />
