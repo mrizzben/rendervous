@@ -68,8 +68,8 @@ export default function Filmstrip({
               >
                 <button
                   className="fa"
-                  aria-label="Branch from this revision"
-                  title="Branch: new render derived from this one"
+                  aria-label={`Branch: new render from ${r.label} · paid`}
+                  title={`Branch: new render from ${r.label} · paid`}
                   onClick={() => onBranch(r.id)}
                 >
                   <BranchIcon size={12} />

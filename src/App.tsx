@@ -28,6 +28,8 @@ import {
   renameProject,
   setDesignArchived,
   setProjectArchived,
+  modelName,
+  renderCostLabel,
   shortModel,
   saveEdit,
   uploadDesign,
@@ -50,6 +52,7 @@ import {
 } from "./options";
 
 const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
+const PAID_CONFIRM_KEY = "rendervous_skip_paid_confirm";
 
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -65,6 +68,13 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [confirmPaid, setConfirmPaid] = useState<{
+    parentId?: number;
+    parentLabel?: string;
+  } | null>(null);
+  const [skipPaidConfirm, setSkipPaidConfirm] = useState(
+    () => localStorage.getItem(PAID_CONFIRM_KEY) === "skip",
+  );
   const [deleting, setDeleting] = useState<Set<number>>(new Set());
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [designRatio, setDesignRatio] = useState<AspectRatio | "auto" | null>(
@@ -222,6 +232,32 @@ export default function App() {
     } catch (e) {
       fail(e);
     }
+  };
+
+  const requestRender = (parentOverride?: number) => {
+    if (busy) return;
+    if (!model) {
+      setBanner("No render engine selected — pick one in the header.");
+      return;
+    }
+    if (!activeDesign) {
+      setBanner("Import a design first.");
+      return;
+    }
+    // Branch always confirms its paid consequence; a plain render only asks
+    // until the user ticks "don't ask again".
+    if (parentOverride != null || !skipPaidConfirm) {
+      const parent =
+        parentOverride != null
+          ? revisions.find((r) => r.id === parentOverride)
+          : null;
+      setConfirmPaid({
+        parentId: parentOverride,
+        parentLabel: parentOverride != null ? parent?.label ?? `#${parentOverride}` : undefined,
+      });
+      return;
+    }
+    void runRender(parentOverride);
   };
 
   const runRender = async (parentOverride?: number) => {
@@ -552,7 +588,7 @@ export default function App() {
             compare={compareIds}
             deleting={deleting}
             onSetCurrent={handleSetCurrent}
-            onBranch={(id) => runRender(id)}
+            onBranch={(id) => requestRender(id)}
             onCompare={toggleCompare}
             onDelete={handleDelete}
           />
@@ -564,8 +600,9 @@ export default function App() {
             onChange={setSettings}
             busy={busy}
             disabled={!activeDesign}
-            engineName={model ? shortModel(model.id) : "…"}
-            onRender={() => runRender()}
+            engineName={model ? modelName(model) : "…"}
+            engineCost={renderCostLabel(model)}
+            onRender={() => requestRender()}
             elapsed={elapsed}
             presets={presets}
             onSavePreset={handleSavePreset}
@@ -588,6 +625,63 @@ export default function App() {
           />
         </div>
       </div>
+
+      {confirmPaid && (
+        <Modal onClose={() => setConfirmPaid(null)}>
+          <div className="confirm-box">
+            <div className="confirm-title">
+              {confirmPaid.parentLabel
+                ? `New render from ${confirmPaid.parentLabel} · paid`
+                : "Start paid render?"}
+            </div>
+            <div className="confirm-line">
+              <span>Engine</span>
+              <strong>{model ? modelName(model) : "No engine selected"}</strong>
+            </div>
+            <div className="confirm-line">
+              <span>Cost</span>
+              <strong>{renderCostLabel(model)}</strong>
+            </div>
+            {!confirmPaid.parentLabel && (
+              <label className="confirm-check">
+                <input
+                  type="checkbox"
+                  checked={skipPaidConfirm}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSkipPaidConfirm(checked);
+                    if (checked) localStorage.setItem(PAID_CONFIRM_KEY, "skip");
+                    else localStorage.removeItem(PAID_CONFIRM_KEY);
+                  }}
+                />
+                Don't ask again for paid renders
+              </label>
+            )}
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="btn-confirm-cancel"
+                onClick={() => setConfirmPaid(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-confirm-go"
+                onClick={() => {
+                  const parentId = confirmPaid.parentId;
+                  setConfirmPaid(null);
+                  void runRender(parentId);
+                }}
+              >
+                {confirmPaid.parentLabel
+                  ? `Render from ${confirmPaid.parentLabel}`
+                  : "Render"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {compare && (
         <Modal onClose={() => setCompareIds([])}>

@@ -31,6 +31,7 @@ interface VisualizePanelProps {
   busy: boolean;
   disabled: boolean;
   engineName: string;
+  engineCost: string;
   onRender: () => void;
   elapsed: number;
   presets: Preset[];
@@ -189,6 +190,7 @@ export default function VisualizePanel({
   busy,
   disabled,
   engineName,
+  engineCost,
   onRender,
   elapsed,
   presets,
@@ -225,7 +227,9 @@ export default function VisualizePanel({
     <aside className="controls">
       <div className="ctl-head">
         <span className="rail-title">Visualize</span>
-        <span className="dim">model · {engineName}</span>
+        <span className="dim ctl-head-model" title={engineName}>
+          model · {engineName}
+        </span>
       </div>
 
       {/* Key configs — always visible */}
@@ -427,12 +431,24 @@ export default function VisualizePanel({
         Reset all configs to default
       </button>
 
-      {/* Sticky footer: prompt + Render always visible, no scrolling */}
+      {/* Sticky footer: engine/cost + Render always visible, no scrolling */}
       <div className="render-footer">
+        <div className="render-meta">
+          <span className="render-engine" title={`Engine: ${engineName}`}>
+            {engineName}
+          </span>
+          <span
+            className="render-cost"
+            title="Listed price from the OpenRouter model catalog"
+          >
+            {engineCost}
+          </span>
+        </div>
         <button
           className="btn-render"
           onClick={onRender}
           disabled={busy || disabled}
+          title="Start a paid render (⌘/Ctrl+Enter)"
         >
           {busy ? (
             <>
