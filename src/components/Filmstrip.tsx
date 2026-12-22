@@ -56,28 +56,31 @@ export default function Filmstrip({
             <div
               key={r.id}
               className={`film-cell ${r.id === currentId ? "current" : ""} ${compare.includes(r.id) ? "cmp" : ""}`}
-              role="button"
-              tabIndex={0}
-              aria-label={`${r.label} · ${r.model ? shortModel(r.model) : "unknown engine"} · ${r.id === currentId ? "current" : "make current"}`}
-              aria-current={r.id === currentId ? "true" : undefined}
-              onClick={() => onSetCurrent(r.id)}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSetCurrent(r.id);
-                }
-              }}
-              title={`${r.label} · ${fmtDate(r.created_at)}`}
             >
-              {r.image_url && (
-                <img src={r.image_url} alt={r.label} loading="lazy" />
-              )}
-              <div
-                className="film-actions"
-                onClick={(e) => e.stopPropagation()}
+              <button
+                type="button"
+                className="film-select"
+                aria-label={`${r.label} · ${r.model ? shortModel(r.model) : "unknown engine"} · ${r.id === currentId ? "current" : "make current"}`}
+                aria-current={r.id === currentId ? "true" : undefined}
+                onClick={() => onSetCurrent(r.id)}
+                title={`${r.label} · ${fmtDate(r.created_at)}`}
               >
+                {r.image_url && (
+                  <img src={r.image_url} alt={r.label} loading="lazy" />
+                )}
+                <div className="film-meta">
+                  <span className="film-label">{r.label}</span>
+                  {r.id === currentId && (
+                    <span className="film-cur">current</span>
+                  )}
+                  <span className="film-sub">
+                    {r.model ? shortModel(r.model) : "?"}
+                  </span>
+                </div>
+              </button>
+              <div className="film-actions">
                 <button
+                  type="button"
                   className="fa"
                   aria-label="Branch from this revision"
                   title="Branch: new render derived from this one"
@@ -86,6 +89,7 @@ export default function Filmstrip({
                   <BranchIcon size={12} />
                 </button>
                 <button
+                  type="button"
                   className={`fa ${compare.includes(r.id) ? "sel" : ""}`}
                   disabled={compare.length >= 2 && !compare.includes(r.id)}
                   aria-pressed={compare.includes(r.id)}
@@ -100,6 +104,7 @@ export default function Filmstrip({
                   <CompareIcon size={12} />
                 </button>
                 <button
+                  type="button"
                   className="fa danger"
                   disabled={deleting.has(r.id)}
                   aria-label="Delete this revision"
@@ -108,15 +113,6 @@ export default function Filmstrip({
                 >
                   <XIcon size={12} />
                 </button>
-              </div>
-              <div className="film-meta">
-                <span className="film-label">{r.label}</span>
-                {r.id === currentId && (
-                  <span className="film-cur">current</span>
-                )}
-                <span className="film-sub">
-                  {r.model ? shortModel(r.model) : "?"}
-                </span>
               </div>
             </div>
           ))}
