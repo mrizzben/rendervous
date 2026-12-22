@@ -1327,6 +1327,12 @@ input[type="range"]:disabled {
   vertical-align: -2px;
   margin-right: 8px;
 }
+.render-dirty-note {
+  color: #8c94a2;
+  font-size: 11px;
+  text-align: center;
+  margin-bottom: 6px;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

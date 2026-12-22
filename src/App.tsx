@@ -45,7 +45,9 @@ import PromptPanel from "./components/PromptPanel";
 import {
   DEFAULT_SETTINGS,
   loadPresets,
+  loadSettingsDraft,
   savePresets,
+  saveSettingsDraft,
   type Preset,
 } from "./options";
 
@@ -141,6 +143,25 @@ export default function App() {
     setCompareIds([]);
   }, [designId, projectId, designRatio]);
 
+  // Per-design settings: a saved draft wins, then the visualization's own
+  // settings, then defaults. Switching designs never carries old config over.
+  useEffect(() => {
+    if (designId == null) {
+      setSettings(DEFAULT_SETTINGS);
+      return;
+    }
+    const draft = loadSettingsDraft(designId);
+    const base = draft ?? activeViz?.settings;
+    setSettings({ ...DEFAULT_SETTINGS, ...(base ?? {}) });
+    // Only design switches re-hydrate; activeViz arrives with the design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designId]);
+
+  const applySettings = (next: Settings) => {
+    setSettings(next);
+    if (designId != null) saveSettingsDraft(designId, next);
+  };
+
   // The Edit tab needs a render: reset to Render whenever the design/project
   // changes or the current render disappears (deletion, failed reload).
   useEffect(() => {
@@ -224,7 +245,7 @@ export default function App() {
       const fresh = await getProject(projectId);
       const dd = fresh.designs.find((x) => x.id === d.id);
       if (dd && dd.visualizations.length === 0) {
-        await createVisualization(d.id, "Renders", settings);
+        await createVisualization(d.id, "Renders", DEFAULT_SETTINGS);
       }
       await reload();
       setDesignId(d.id);
@@ -432,7 +453,7 @@ export default function App() {
   };
 
   const handleApplyPreset = (p: Preset) => {
-    setSettings({ ...DEFAULT_SETTINGS, ...p.settings });
+    applySettings({ ...DEFAULT_SETTINGS, ...p.settings });
     if (models.some((m) => m.id === p.modelId)) setModelId(p.modelId);
   };
 
@@ -490,6 +511,24 @@ export default function App() {
     (!hasUserKey() && !serverKey
       ? "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server."
       : "");
+
+  // The last render's settings (revisions carry them in params; local edits
+  // and AI retouches do not, so walk back to the newest full render).
+  const lastRenderSettings = (() => {
+    for (let i = revisions.length - 1; i >= 0; i--) {
+      const s = revisions[i].params?.settings;
+      if (s && Object.keys(s).length > 0) return s;
+    }
+    if (activeViz?.settings && Object.keys(activeViz.settings).length > 0)
+      return activeViz.settings;
+    return null;
+  })();
+  const normalizeSettings = (s: Settings) =>
+    JSON.stringify({ ...DEFAULT_SETTINGS, ...s });
+  const settingsChangedSinceRender =
+    !!currentRev &&
+    normalizeSettings(settings) !==
+      normalizeSettings(lastRenderSettings ?? DEFAULT_SETTINGS);
 
   return (
     <div className="studio">
@@ -554,7 +593,7 @@ export default function App() {
             <PromptPanel
               value={settings.custom_instruction ?? ""}
               onChange={(v) =>
-                setSettings({ ...settings, custom_instruction: v })
+                applySettings({ ...settings, custom_instruction: v })
               }
             />
           )}
@@ -575,12 +614,13 @@ export default function App() {
           <VisualizePanel
             key={designId ?? "none"}
             settings={settings}
-            onChange={setSettings}
+            onChange={applySettings}
             busy={busy}
             disabled={!activeDesign}
             engineName={model ? shortModel(model.id) : "…"}
             onRender={() => runRender()}
             elapsed={elapsed}
+            changedSinceRender={settingsChangedSinceRender}
             presets={presets}
             onSavePreset={handleSavePreset}
             onApplyPreset={handleApplyPreset}

@@ -33,6 +33,7 @@ interface VisualizePanelProps {
   engineName: string;
   onRender: () => void;
   elapsed: number;
+  changedSinceRender: boolean;
   presets: Preset[];
   onSavePreset: () => void;
   onApplyPreset: (p: Preset) => void;
@@ -191,6 +192,7 @@ export default function VisualizePanel({
   engineName,
   onRender,
   elapsed,
+  changedSinceRender,
   presets,
   onSavePreset,
   onApplyPreset,
@@ -446,6 +448,11 @@ export default function VisualizePanel({
 
       {/* Sticky footer: prompt + Render always visible, no scrolling */}
       <div className="render-footer">
+        {changedSinceRender && (
+          <div className="render-dirty-note">
+            Settings changed since the last render
+          </div>
+        )}
         <button
           className="btn-render"
           onClick={onRender}

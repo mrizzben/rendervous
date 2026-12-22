@@ -169,3 +169,33 @@ export function savePresets(presets: Preset[]): void {
     // quota exceeded / storage unavailable — keep UI working without persistence
   }
 }
+
+// --- per-design Visualize draft (localStorage) ------------------------------
+
+export const SETTINGS_DRAFT_PREFIX = "rendervous_settings_draft_";
+
+// Defensive read: corrupt/missing draft falls back to the design's stored
+// visualization settings (or defaults) instead of throwing.
+export function loadSettingsDraft(designId: number): Partial<Settings> | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_DRAFT_PREFIX + designId);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return null;
+    return parsed as Partial<Settings>;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSettingsDraft(designId: number, settings: Settings): void {
+  try {
+    localStorage.setItem(
+      SETTINGS_DRAFT_PREFIX + designId,
+      JSON.stringify(settings),
+    );
+  } catch {
+    // quota exceeded / storage unavailable — keep UI working without persistence
+  }
+}
