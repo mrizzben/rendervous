@@ -109,6 +109,7 @@ export default function CanvasStage({
   const [imgLoaded, setImgLoaded] = useState(false); // recompute box once loaded
   const [newProjName, setNewProjName] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
+  const instrRef = useRef<HTMLTextAreaElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const dragRef = useRef<DragMode | null>(null);
   const previewRef = useRef<HTMLCanvasElement>(null);
@@ -318,6 +319,7 @@ export default function CanvasStage({
 
   const dropZone = (
     <div
+      // biome-ignore lint/a11y/noStaticElementInteractions: drop target is an enhancement; keyboard controls live inside it
       className="stage-empty"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -343,6 +345,7 @@ export default function CanvasStage({
               }}
             />
             <button
+              type="button"
               className="btn new-proj-add"
               disabled={!newProjName.trim()}
               title="Create project"
@@ -431,36 +434,45 @@ export default function CanvasStage({
       })()
     : null;
 
+  // focus the instruction field once a selection produces the form
+  useEffect(() => {
+    if (editForm) instrRef.current?.focus();
+  }, [editForm]);
+
   return (
     <main className="stage">
       {compareMode || !renderUrl ? (
         <div
           className="stage-wrap"
           ref={wrapRef}
-          role={renderUrl ? "slider" : undefined}
-          tabIndex={renderUrl ? 0 : undefined}
-          aria-label={
-            renderUrl
-              ? `Design versus render split position: ${referenceName ?? "design"} and ${renderLabel ?? "render"}`
-              : undefined
-          }
-          aria-valuemin={renderUrl ? 0 : undefined}
-          aria-valuemax={renderUrl ? 100 : undefined}
-          aria-valuenow={renderUrl ? Math.round(pct) : undefined}
-          onKeyDown={onSplitKeyDown}
-          onPointerDown={(e) => {
-            if (!renderUrl || e.button !== 0) return;
-            (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-            setSplit(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (renderUrl && (e.buttons & 1) !== 0) setSplit(e.clientX);
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            onUpload(e.dataTransfer.files?.[0] ?? null);
-          }}
+          {...(renderUrl
+            ? {
+                role: "slider" as const,
+                tabIndex: 0,
+                "aria-label": `Design versus render split position: ${referenceName ?? "design"} and ${renderLabel ?? "render"}`,
+                "aria-valuemin": 0,
+                "aria-valuemax": 100,
+                "aria-valuenow": Math.round(pct),
+                onKeyDown: onSplitKeyDown,
+                onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+                  if (e.button !== 0) return;
+                  (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+                  setSplit(e.clientX);
+                },
+                onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+                  if ((e.buttons & 1) !== 0) setSplit(e.clientX);
+                },
+              }
+            : {
+                role: "region" as const,
+                "aria-label": "Design reference drop area",
+                onDragOver: (e: React.DragEvent<HTMLDivElement>) =>
+                  e.preventDefault(),
+                onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+                  e.preventDefault();
+                  onUpload(e.dataTransfer.files?.[0] ?? null);
+                },
+              })}
         >
           <img
             className="img-base"
@@ -480,6 +492,7 @@ export default function CanvasStage({
         </div>
       ) : (
         <div
+          // biome-ignore lint/a11y/noStaticElementInteractions: drop target is an enhancement; the Edit tab is keyboard-accessible via its controls
           className="stage-edit"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -500,7 +513,9 @@ export default function CanvasStage({
           />
           {regionTool && !geometryEdited && (
           <div
+            // biome-ignore lint/a11y/noStaticElementInteractions: pointer-drawn region selection; retouch instructions and actions are keyboard-accessible in the form
             className="edit-overlay"
+            role="presentation"
             ref={overlayRef}
             onPointerDown={onOverlayDown}
             onPointerMove={onOverlayMove}
@@ -532,6 +547,8 @@ export default function CanvasStage({
             )}
             {ib && imgLoaded && sel?.kind === "poly" && sel.pts.length >= 2 && (
               <svg
+                aria-hidden="true"
+                focusable="false"
                 className="edit-shape-svg"
                 style={{ left: ib.ox, top: ib.oy, width: ib.w, height: ib.h }}
                 viewBox={`0 0 ${ib.w} ${ib.h}`}
@@ -551,6 +568,8 @@ export default function CanvasStage({
             )}
             {ib && imgLoaded && sel?.kind === "lasso" && sel.pts.length >= 2 && (
               <svg
+                aria-hidden="true"
+                focusable="false"
                 className="edit-shape-svg"
                 style={{ left: ib.ox, top: ib.oy, width: ib.w, height: ib.h }}
                 viewBox={`0 0 ${ib.w} ${ib.h}`}
@@ -563,6 +582,8 @@ export default function CanvasStage({
             )}
             {ib && imgLoaded && sel?.kind === "pen" && sel.pts.length >= 2 && (
               <svg
+                aria-hidden="true"
+                focusable="false"
                 className="edit-shape-svg"
                 style={{ left: ib.ox, top: ib.oy, width: ib.w, height: ib.h }}
                 viewBox={`0 0 ${ib.w} ${ib.h}`}
@@ -585,9 +606,9 @@ export default function CanvasStage({
                 style={{ left: editForm!.left, top: editForm!.top }}
               >
                 <textarea
+                  ref={instrRef}
                   className="inp edit-instr"
                   rows={2}
-                  autoFocus
                   placeholder="What should change in this area? (everything outside stays as-is)"
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
@@ -640,9 +661,9 @@ export default function CanvasStage({
               type="button"
               role="tab"
               aria-selected={!compareMode}
-              className={`stage-tab ${!compareMode ? "active" : ""}`}
+              className={`stage-tab ${compareMode ? "" : "active"}`}
               disabled={!renderUrl}
-              title={!renderUrl ? "Render first" : "Edit tab (2)"}
+              title={renderUrl ? "Edit tab (2)" : "Render first"}
               onClick={() => onTab("edit")}
             >
               Edit
