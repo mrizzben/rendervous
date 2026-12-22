@@ -441,29 +441,54 @@ export const MAX_UPLOAD_MB = 10;
 
 // --- polling ----------------------------------------------------------------
 
+export class RenderCancelledError extends Error {
+  constructor() {
+    super("Render cancelled");
+    this.name = "RenderCancelledError";
+  }
+}
+
 export async function pollUntil<T>(
   fn: () => Promise<T>,
   isDone: (v: T) => boolean,
   intervalMs = 2000,
   timeoutMs = 900_000,
+  opts: { signal?: AbortSignal; onTick?: (v: T) => void } = {},
 ): Promise<T> {
   // A job that never reaches a terminal state (worker died, server restarted
   // mid-render) must not spin the Render button forever.
   const t0 = Date.now();
   // eslint-disable-next-line no-constant-condition
   while (true) {
+    if (opts.signal?.aborted) throw new RenderCancelledError();
     const v = await wait(0).then(fn);
+    if (opts.signal?.aborted) throw new RenderCancelledError();
+    opts.onTick?.(v);
     if (isDone(v)) return v;
     if (Date.now() - t0 > timeoutMs)
       throw new Error(
         "Render timed out — the job may still finish; check the filmstrip later.",
       );
-    await wait(intervalMs);
+    await wait(intervalMs, opts.signal);
   }
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((res) => setTimeout(res, ms));
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new RenderCancelledError());
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new RenderCancelledError());
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 // --- formatting -------------------------------------------------------------

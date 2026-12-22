@@ -1334,6 +1334,31 @@ input[type="range"]:disabled {
   vertical-align: -2px;
   margin-right: 8px;
 }
+.btn-cancel-render {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid #5c2631;
+  background: transparent;
+  color: #ffb4bb;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-cancel-render:hover:not(:disabled) {
+  background: #2a1419;
+}
+.btn-cancel-render:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.render-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #9aa3b2;
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);

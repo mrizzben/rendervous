@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
   Design,
   EditSpec,
@@ -24,6 +24,7 @@ import {
   listProjects,
   measureImage,
   pollUntil,
+  RenderCancelledError,
   restoreRevision,
   renameProject,
   setDesignArchived,
@@ -53,6 +54,15 @@ import {
 
 const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
 const PAID_CONFIRM_KEY = "rendervous_skip_paid_confirm";
+const LAST_RENDER_MS_KEY = "rendervous_last_render_ms";
+
+function fmtDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m}m ${r}s` : `${m}m`;
+}
 
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -68,6 +78,15 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [jobStage, setJobStage] = useState("Starting…");
+  const [jobProgress, setJobProgress] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelRef = useRef<AbortController | null>(null);
+  const [lastRenderMs, setLastRenderMs] = useState<number | null>(() => {
+    const raw = localStorage.getItem(LAST_RENDER_MS_KEY);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
   const [confirmPaid, setConfirmPaid] = useState<{
     parentId?: number;
     parentLabel?: string;
@@ -272,6 +291,12 @@ export default function App() {
     }
     setBanner("");
     setBusy(true);
+    setCancelling(false);
+    setJobStage("Starting…");
+    setJobProgress(null);
+    const ctrl = new AbortController();
+    cancelRef.current = ctrl;
+    const t0 = Date.now();
     try {
       let viz = activeViz;
       if (!viz)
@@ -288,16 +313,43 @@ export default function App() {
         () => getJob(job_id),
         (j) => j.status === "done" || j.status === "failed",
         2000,
+        900_000,
+        {
+          signal: ctrl.signal,
+          onTick: (j) => {
+            setJobProgress(typeof j.progress === "number" ? j.progress : null);
+            if (j.status === "queued") setJobStage("Queued…");
+            else if (j.status === "running") setJobStage("Rendering…");
+          },
+        },
       );
       if (out.status === "failed") {
         setBanner(out.error || "Render failed.");
+      } else {
+        const ms = Date.now() - t0;
+        setLastRenderMs(ms);
+        localStorage.setItem(LAST_RENDER_MS_KEY, String(ms));
       }
       await reload();
     } catch (e) {
-      fail(e);
+      if (e instanceof RenderCancelledError) {
+        setBanner(
+          "Render cancelled — job may still finish; check the filmstrip later.",
+        );
+      } else {
+        fail(e);
+      }
     } finally {
+      cancelRef.current = null;
+      setCancelling(false);
       setBusy(false);
     }
+  };
+
+  const cancelRender = () => {
+    if (!cancelRef.current) return;
+    setCancelling(true);
+    cancelRef.current.abort();
   };
 
   // Edit tab: region edit of the current render → new minor revision
@@ -604,6 +656,15 @@ export default function App() {
             engineCost={renderCostLabel(model)}
             onRender={() => requestRender()}
             elapsed={elapsed}
+            busyStage={jobStage}
+            progress={jobProgress}
+            cancelling={cancelling}
+            onCancel={cancelRender}
+            durationHint={
+              lastRenderMs != null
+                ? `Last render took ${fmtDuration(lastRenderMs)}`
+                : ""
+            }
             presets={presets}
             onSavePreset={handleSavePreset}
             onApplyPreset={handleApplyPreset}

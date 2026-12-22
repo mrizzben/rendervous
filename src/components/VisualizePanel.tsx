@@ -34,6 +34,11 @@ interface VisualizePanelProps {
   engineCost: string;
   onRender: () => void;
   elapsed: number;
+  busyStage: string;
+  progress: number | null;
+  cancelling: boolean;
+  onCancel: () => void;
+  durationHint: string;
   presets: Preset[];
   onSavePreset: () => void;
   onApplyPreset: (p: Preset) => void;
@@ -193,6 +198,11 @@ export default function VisualizePanel({
   engineCost,
   onRender,
   elapsed,
+  busyStage,
+  progress,
+  cancelling,
+  onCancel,
+  durationHint,
   presets,
   onSavePreset,
   onApplyPreset,
@@ -452,7 +462,9 @@ export default function VisualizePanel({
         >
           {busy ? (
             <>
-              <span className="spinner" /> Rendering… {elapsed}s
+              <span className="spinner" /> {busyStage}{" "}
+              {progress != null ? `${progress}% · ` : ""}
+              {elapsed}s
             </>
           ) : disabled ? (
             "Import a design to render"
@@ -467,6 +479,27 @@ export default function VisualizePanel({
             </>
           )}
         </button>
+        {busy && (
+          <button
+            type="button"
+            className="btn-cancel-render"
+            onClick={onCancel}
+            disabled={cancelling}
+            title="Stop waiting for this render — the job may still finish on the server"
+          >
+            {cancelling ? "Cancelling…" : "Cancel render"}
+          </button>
+        )}
+        {(busy || durationHint) && (
+          <div className="render-hint">
+            {busy &&
+              (progress != null
+                ? "Progress reported by the engine."
+                : "The engine doesn't report progress — elapsed time is live.")}
+            {busy && durationHint ? " " : null}
+            {durationHint}
+          </div>
+        )}
       </div>
     </aside>
   );
