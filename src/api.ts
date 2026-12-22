@@ -458,29 +458,54 @@ export const MAX_UPLOAD_MB = 10;
 
 // --- polling ----------------------------------------------------------------
 
+export class RenderCancelledError extends Error {
+  constructor() {
+    super("Render cancelled");
+    this.name = "RenderCancelledError";
+  }
+}
+
 export async function pollUntil<T>(
   fn: () => Promise<T>,
   isDone: (v: T) => boolean,
   intervalMs = 2000,
   timeoutMs = 900_000,
+  opts: { signal?: AbortSignal; onTick?: (v: T) => void } = {},
 ): Promise<T> {
   // A job that never reaches a terminal state (worker died, server restarted
   // mid-render) must not spin the Render button forever.
   const t0 = Date.now();
   // eslint-disable-next-line no-constant-condition
   while (true) {
+    if (opts.signal?.aborted) throw new RenderCancelledError();
     const v = await wait(0).then(fn);
+    if (opts.signal?.aborted) throw new RenderCancelledError();
+    opts.onTick?.(v);
     if (isDone(v)) return v;
     if (Date.now() - t0 > timeoutMs)
       throw new Error(
         "Render timed out — the job may still finish; check the filmstrip later.",
       );
-    await wait(intervalMs);
+    await wait(intervalMs, opts.signal);
   }
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((res) => setTimeout(res, ms));
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new RenderCancelledError());
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new RenderCancelledError());
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 // --- formatting -------------------------------------------------------------
@@ -489,27 +514,100 @@ export function fmtPrice(
   usd: number | string | null | undefined,
   unit?: PriceUnit | null,
 ): string {
-  if (usd == null) return "—";
+  if (usd == null) return "price not listed";
   const n = Number(usd);
-  if (Number.isNaN(n)) return "—";
+  if (Number.isNaN(n)) return "price not listed";
   // Display in the same unit OpenRouter uses on its models page: per image,
   // per megapixel, or per million tokens. Trailing zeros stripped (like the
   // site, which shows "$0.03 per image", not "$0.030").
-  const trim = (x: number) => String(Number(x.toFixed(4)));
   switch (unit) {
     case "megapixel":
-      return `$${trim(n)}/MP`;
-    case "token":
-      return `$${n * 1e6 >= 100 ? (n * 1e6).toFixed(0) : trim(n * 1e6)}/M tok`;
+      return `$${trimUsd(n)} per megapixel`;
+    case "token": {
+      const perM = n * 1e6;
+      return `$${perM >= 100 ? perM.toFixed(0) : trimUsd(perM)} per million output tokens`;
+    }
     default: // "image" (or unknown) — per image
-      return `$${trim(n)}/img`;
+      return `$${trimUsd(n)} per image`;
   }
+}
+
+function trimUsd(n: number): string {
+  return String(Number(n.toFixed(4)));
+}
+
+/** Provider's human name when the catalog supplies one, else the short slug. */
+export function modelName(m: { id: string; name?: string | null }): string {
+  const name = m.name?.trim();
+  return name || shortModel(m.id);
+}
+
+/** Per-render price only when the model is billed per image; otherwise the
+ *  listed unit verbatim (never invent a per-render amount). */
+export function renderCostLabel(m: ModelInfo | null): string {
+  if (!m || m.price_usd == null) return "Cost not listed";
+  if (m.price_unit === "image") {
+    return `$${trimUsd(Number(m.price_usd))} per render`;
+  }
+  return fmtPrice(m.price_usd, m.price_unit);
 }
 
 export function shortModel(id: string): string {
   // "google/gemini-2.5-flash-image" -> "gemini-2.5-flash-image"
   const slash = id.lastIndexOf("/");
   return slash >= 0 ? id.slice(slash + 1) : id;
+}
+
+export interface ErrorInfo {
+  text: string;
+  keyFix?: boolean;
+  retryable?: boolean;
+}
+
+/** Translate raw HTTP/provider failures into plain language plus recovery. */
+export function describeError(e: unknown): ErrorInfo {
+  const raw = e instanceof Error ? e.message : String(e);
+  const match = raw.match(/^(?:OpenRouter error\s+)?(\d{3})\b/i);
+  const status = match ? Number(match[1]) : 0;
+  if (status === 401 || /\b401\b/.test(raw)) {
+    return {
+      text: "Your OpenRouter key was rejected — check or clear it in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 402 || /\b402\b/.test(raw)) {
+    return {
+      text: "OpenRouter reports insufficient credit for this key — add credit or switch keys in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 429 || /\b429\b/.test(raw)) {
+    return {
+      text: "OpenRouter rate-limited this request — wait a moment and try again.",
+      retryable: true,
+    };
+  }
+  if (status >= 500) {
+    return {
+      text: `The render service hit a server error (${status}) — try again in a moment.`,
+      retryable: true,
+    };
+  }
+  if (/timed out/i.test(raw)) {
+    return {
+      text: "The render timed out — the job may still finish; check the filmstrip later.",
+    };
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+    return {
+      text: "Could not reach the render service — check your connection and try again.",
+      retryable: true,
+    };
+  }
+  if (status === 400) {
+    return { text: `The request was rejected: ${raw.replace(/^400\s*/, "")}` };
+  }
+  return { text: raw };
 }
 
 export function fmtDate(iso: string): string {

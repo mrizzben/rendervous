@@ -632,6 +632,7 @@ export default function CanvasStage({
               aria-selected={compareMode}
               className={`stage-tab ${compareMode ? "active" : ""}`}
               onClick={() => onTab("render")}
+              title="Render tab (1)"
             >
               Render
             </button>
@@ -641,7 +642,7 @@ export default function CanvasStage({
               aria-selected={!compareMode}
               className={`stage-tab ${!compareMode ? "active" : ""}`}
               disabled={!renderUrl}
-              title={!renderUrl ? "Render first" : undefined}
+              title={!renderUrl ? "Render first" : "Edit tab (2)"}
               onClick={() => onTab("edit")}
             >
               Edit

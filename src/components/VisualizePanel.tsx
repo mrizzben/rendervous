@@ -32,8 +32,14 @@ interface VisualizePanelProps {
   busy: boolean;
   disabled: boolean;
   engineName: string;
+  engineCost: string;
   onRender: () => void;
   elapsed: number;
+  busyStage: string;
+  progress: number | null;
+  cancelling: boolean;
+  onCancel: () => void;
+  durationHint: string;
   changedSinceRender: boolean;
   presets: Preset[];
   onSavePreset: (name: string) => void;
@@ -211,8 +217,14 @@ export default function VisualizePanel({
   busy,
   disabled,
   engineName,
+  engineCost,
   onRender,
   elapsed,
+  busyStage,
+  progress,
+  cancelling,
+  onCancel,
+  durationHint,
   changedSinceRender,
   presets,
   onSavePreset,
@@ -251,7 +263,9 @@ export default function VisualizePanel({
   if (busy) {
     renderLabel = (
       <>
-        <span className="spinner" /> Rendering… {elapsed}s
+        <span className="spinner" /> {busyStage}{" "}
+        {progress != null ? `${progress}% · ` : ""}
+        {elapsed}s
       </>
     );
   } else if (disabled) {
@@ -293,7 +307,9 @@ export default function VisualizePanel({
       <div className="controls-scroll">
       <div className="ctl-head">
         <span className="rail-title">Visualize</span>
-        <span className="dim">Engine · {engineName}</span>
+        <span className="dim ctl-head-model" title={engineName}>
+          Engine · {engineName}
+        </span>
       </div>
 
       {/* Key configs — always visible */}
@@ -551,6 +567,17 @@ export default function VisualizePanel({
 
       {/* Render stays pinned below the scrolling controls */}
       <div className="render-footer">
+        <div className="render-meta">
+          <span className="render-engine" title={`Engine: ${engineName}`}>
+            {engineName}
+          </span>
+          <span
+            className="render-cost"
+            title="Listed price from the OpenRouter model catalog"
+          >
+            {engineCost}
+          </span>
+        </div>
         {changedSinceRender && (
           <div className="render-dirty-note">
             Settings changed since the last render
@@ -564,9 +591,31 @@ export default function VisualizePanel({
           className="btn-render"
           onClick={onRender}
           disabled={busy || disabled}
+          title="Start a paid render (⌘/Ctrl+Enter)"
         >
           {renderLabel}
         </button>
+        {busy && (
+          <button
+            type="button"
+            className="btn-cancel-render"
+            onClick={onCancel}
+            disabled={cancelling}
+            title="Stop waiting for this render — the job may still finish on the server"
+          >
+            {cancelling ? "Cancelling…" : "Cancel render"}
+          </button>
+        )}
+        {(busy || durationHint) && (
+          <div className="render-hint">
+            {busy &&
+              (progress != null
+                ? "Progress reported by the engine."
+                : "The engine doesn't report progress — elapsed time is live.")}
+            {busy && durationHint ? " " : null}
+            {durationHint}
+          </div>
+        )}
       </div>
     </aside>
   );

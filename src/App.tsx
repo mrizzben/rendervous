@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
   Design,
   EditSpec,
@@ -16,6 +16,7 @@ import {
   deleteDesign,
   deleteProject,
   deleteRevision,
+  describeError,
   generate,
   getHealth,
   getJob,
@@ -26,6 +27,7 @@ import {
   listProjects,
   measureImage,
   pollUntil,
+  RenderCancelledError,
   restoreRevision,
   renameDesign,
   renameProject,
@@ -34,6 +36,8 @@ import {
   shortModel,
   saveEdit,
   uploadDesign,
+  modelName,
+  renderCostLabel,
 } from "./api";
 import CanvasStage from "./components/CanvasStage";
 import CompareView from "./components/CompareView";
@@ -54,6 +58,23 @@ import {
 } from "./options";
 
 const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
+const PAID_CONFIRM_KEY = "rendervous_skip_paid_confirm";
+const LAST_RENDER_MS_KEY = "rendervous_last_render_ms";
+
+interface BannerState {
+  text: string;
+  keyFix?: boolean;
+  retry?: () => void;
+  info?: boolean;
+}
+
+function fmtDuration(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m}m ${r}s` : `${m}m`;
+}
 
 const countLabel = (n: number, noun: string) =>
   `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -69,7 +90,9 @@ export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
   const [serverKey, setServerKey] = useState(false);
-  const [banner, setBanner] = useState("");
+  const [banner, setBanner] = useState<BannerState | null>(null);
+  const [focusKeyRequest, setFocusKeyRequest] = useState(0);
+  const [keyNoticeDismissed, setKeyNoticeDismissed] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const [uploadNotice, setUploadNotice] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -87,6 +110,22 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [jobStage, setJobStage] = useState("Starting…");
+  const [jobProgress, setJobProgress] = useState<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelRef = useRef<AbortController | null>(null);
+  const [lastRenderMs, setLastRenderMs] = useState<number | null>(() => {
+    const raw = localStorage.getItem(LAST_RENDER_MS_KEY);
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
+  const [confirmPaid, setConfirmPaid] = useState<{
+    parentId?: number;
+    parentLabel?: string;
+  } | null>(null);
+  const [skipPaidConfirm, setSkipPaidConfirm] = useState(
+    () => localStorage.getItem(PAID_CONFIRM_KEY) === "skip",
+  );
   const [deleting, setDeleting] = useState<Set<number>>(new Set());
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [designRatio, setDesignRatio] = useState<AspectRatio | "auto" | null>(
@@ -94,6 +133,7 @@ export default function App() {
   );
   const [stageTab, setStageTab] = useState<"render" | "edit">("render");
   const [editOps, setEditOps] = useState<EditOps>(DEFAULT_OPS);
+  const [editHistory, setEditHistory] = useState<EditOps[]>([]);
   const [showOriginal, setShowOriginal] = useState(false);
   const [regionTool, setRegionTool] = useState(false); // AI region-select tool
   const [shapeTool, setShapeTool] = useState<"rect" | "lasso" | "pen" | "poly">("rect");
@@ -210,9 +250,15 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [uploadNotice]);
 
-  // one shared catch: show the error message in the banner
-  const fail = (e: unknown) =>
-    setBanner(e instanceof Error ? e.message : String(e));
+  // one shared catch: map failures to plain language + recovery in the banner
+  const fail = (e: unknown, retry?: () => void) => {
+    const info = describeError(e);
+    setBanner({
+      text: info.text,
+      keyFix: info.keyFix,
+      retry: info.retryable ? retry : undefined,
+    });
+  };
 
   const loadProject = async (id: number) => {
     setProjectId(id);
@@ -263,7 +309,7 @@ export default function App() {
 
   const handleUpload = async (file: File | null) => {
     if (!file || projectId == null || uploading) return;
-    setBanner("");
+    setBanner(null);
     setUploadError("");
     setUploadNotice("");
     // Shared validation for the rail picker and stage drop/browse.
@@ -300,18 +346,57 @@ export default function App() {
     }
   };
 
-  const runRender = async (parentOverride?: number) => {
+  const requestRender = (parentOverride?: number) => {
     if (busy) return;
     if (!model) {
-      setBanner("No render engine selected — pick one in the header.");
+      setBanner({
+        text: "No render engine selected — pick one in the header.",
+      });
       return;
     }
     if (!activeDesign) {
-      setBanner("Import a design first.");
+      setBanner({ text: "Import a design first." });
       return;
     }
-    setBanner("");
+    // Branch always confirms its paid consequence; a plain render only asks
+    // until the user ticks "don't ask again".
+    if (parentOverride !== undefined || !skipPaidConfirm) {
+      const parent =
+        parentOverride === undefined
+          ? null
+          : revisions.find((r) => r.id === parentOverride) ?? null;
+      setConfirmPaid({
+        parentId: parentOverride,
+        parentLabel:
+          parentOverride === undefined
+            ? undefined
+            : parent?.label ?? `#${parentOverride}`,
+      });
+      return;
+    }
+    void runRender(parentOverride);
+  };
+
+  const runRender = async (parentOverride?: number) => {
+    if (busy) return;
+    if (!model) {
+      setBanner({
+        text: "No render engine selected — pick one in the header.",
+      });
+      return;
+    }
+    if (!activeDesign) {
+      setBanner({ text: "Import a design first." });
+      return;
+    }
+    setBanner(null);
     setBusy(true);
+    setCancelling(false);
+    setJobStage("Starting…");
+    setJobProgress(null);
+    const ctrl = new AbortController();
+    cancelRef.current = ctrl;
+    const t0 = Date.now();
     try {
       let viz = activeViz;
       if (!viz)
@@ -328,23 +413,52 @@ export default function App() {
         () => getJob(job_id),
         (j) => j.status === "done" || j.status === "failed",
         2000,
+        900_000,
+        {
+          signal: ctrl.signal,
+          onTick: (j) => {
+            setJobProgress(typeof j.progress === "number" ? j.progress : null);
+            if (j.status === "queued") setJobStage("Queued…");
+            else if (j.status === "running") setJobStage("Rendering…");
+          },
+        },
       );
+      const retry = () => requestRender(parentOverride);
       if (out.status === "failed") {
-        setBanner(out.error || "Render failed.");
+        fail(out.error || "Render failed.", retry);
+      } else {
+        const ms = Date.now() - t0;
+        setLastRenderMs(ms);
+        localStorage.setItem(LAST_RENDER_MS_KEY, String(ms));
       }
       await reload();
     } catch (e) {
-      fail(e);
+      if (e instanceof RenderCancelledError) {
+        setBanner({
+          text: "Render cancelled — job may still finish; check the filmstrip later.",
+          info: true,
+        });
+      } else {
+        fail(e, () => requestRender(parentOverride));
+      }
     } finally {
+      cancelRef.current = null;
+      setCancelling(false);
       setBusy(false);
     }
+  };
+
+  const cancelRender = () => {
+    if (!cancelRef.current) return;
+    setCancelling(true);
+    cancelRef.current.abort();
   };
 
   // Edit tab: region edit of the current render → new minor revision
   const runEdit = async (edit: EditSpec) => {
     if (busy || !model || !activeDesign || !activeViz || !currentRev?.image_url)
     return;
-    setBanner("");
+    setBanner(null);
     setBusy(true);
     try {
       // the edit source is the CURRENT RENDER, fed back as the img2img input
@@ -363,11 +477,11 @@ export default function App() {
         2000,
       );
       if (out.status === "failed") {
-        setBanner(out.error || "Edit failed.");
+        fail(out.error || "Edit failed.", () => void runEdit(edit));
       }
       await reload();
     } catch (e) {
-      fail(e);
+      fail(e, () => void runEdit(edit));
     } finally {
       setBusy(false);
     }
@@ -588,8 +702,24 @@ export default function App() {
   // Edit tab: reset the tool state when the source revision changes
   useEffect(() => {
     setEditOps(DEFAULT_OPS);
+    setEditHistory([]);
     setShowOriginal(false);
   }, [currentRev?.id]);
+
+  const applyEditOps = (next: EditOps) => {
+    setEditHistory((h) => [...h.slice(-49), editOps]);
+    setEditOps(next);
+  };
+
+  const changeEditOps = (patch: Partial<EditOps>) => {
+    applyEditOps({ ...editOps, ...patch });
+  };
+
+  const undoEdit = () => {
+    if (editHistory.length === 0) return;
+    setEditOps(editHistory[editHistory.length - 1]);
+    setEditHistory(editHistory.slice(0, -1));
+  };
 
   // Geometry ops transform the preview; region selections only work on the
   // unrotated render, so turn the AI region tool off when geometry is edited.
@@ -624,11 +754,61 @@ export default function App() {
 
   // re-render the app (so shownBanner re-evaluates) whenever the header key changes
   const [, bumpKeyTick] = useReducer((x: number) => x + 1, 0);
-  const shownBanner =
+
+  // Primary keyboard accelerators: Cmd/Ctrl+Enter render, 1/2 switch stage
+  // tabs, Cmd/Ctrl+Z undo local edit ops while in the Edit tab.
+  const shortcutsRef = useRef({
+    render: () => {},
+    undo: () => {},
+    tab: stageTab,
+    hasRender: false,
+    modalOpen: false,
+  });
+  shortcutsRef.current = {
+    render: () => requestRender(),
+    undo: undoEdit,
+    tab: stageTab,
+    hasRender: Boolean(currentRev?.image_url),
+    modalOpen: Boolean(confirmPaid || compare || confirmRequest),
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = shortcutsRef.current;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key === "Enter") {
+        if (s.modalOpen) return;
+        e.preventDefault();
+        s.render();
+        return;
+      }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+        if (s.modalOpen || typing || s.tab !== "edit") return;
+        e.preventDefault();
+        s.undo();
+        return;
+      }
+      if (!mod && !e.altKey && !typing && !s.modalOpen && s.hasRender) {
+        if (e.key === "1") setStageTab("render");
+        else if (e.key === "2") setStageTab("edit");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const shownBanner: BannerState | null =
     banner ||
-    (!hasUserKey() && !serverKey
-      ? "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server."
-      : "");
+    (!hasUserKey() && !serverKey && !keyNoticeDismissed
+      ? {
+          text: "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server.",
+          keyFix: true,
+        }
+      : null);
 
   // The last render's settings (revisions carry them in params; local edits
   // and AI retouches do not, so walk back to the newest full render).
@@ -660,9 +840,54 @@ export default function App() {
         serverKey={serverKey}
         projectName={activeProject?.name ?? null}
         onKeyChange={bumpKeyTick}
+        focusKeyRequest={focusKeyRequest}
       />
 
-      {shownBanner && <div className="banner-error">{shownBanner}</div>}
+      {shownBanner && (
+        <div
+          className={`banner-error ${shownBanner.info ? "info" : ""}`}
+          role={shownBanner.info ? "status" : "alert"}
+        >
+          <span>{shownBanner.text}</span>
+          <div className="banner-actions">
+            {shownBanner.keyFix && (
+              <button
+                type="button"
+                className="banner-btn"
+                onClick={() => setFocusKeyRequest((n) => n + 1)}
+                title="Focus the OpenRouter key field in the header"
+              >
+                Check key
+              </button>
+            )}
+            {shownBanner.retry && (
+              <button
+                type="button"
+                className="banner-btn"
+                onClick={() => {
+                  const retry = shownBanner.retry;
+                  setBanner(null);
+                  retry?.();
+                }}
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              className="banner-close"
+              aria-label="Dismiss message"
+              title="Dismiss"
+              onClick={() => {
+                setBanner(null);
+                setKeyNoticeDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="studio-body">
         <LeftRail
@@ -724,7 +949,7 @@ export default function App() {
             deleting={deleting}
             vizSettings={activeViz?.settings ?? null}
             onSetCurrent={handleSetCurrent}
-            onBranch={(id) => runRender(id)}
+            onBranch={(id) => requestRender(id)}
             onCompare={toggleCompare}
             onDelete={handleDelete}
             onReuseSettings={(s) =>
@@ -740,9 +965,19 @@ export default function App() {
             onChange={applySettings}
             busy={busy}
             disabled={!activeDesign}
-            engineName={model ? shortModel(model.id) : "…"}
-            onRender={() => runRender()}
+            engineName={model ? modelName(model) : "…"}
+            engineCost={renderCostLabel(model)}
+            onRender={() => requestRender()}
             elapsed={elapsed}
+            busyStage={jobStage}
+            progress={jobProgress}
+            cancelling={cancelling}
+            onCancel={cancelRender}
+            durationHint={
+              lastRenderMs === null
+                ? ""
+                : `Last render took ${fmtDuration(lastRenderMs)}`
+            }
             changedSinceRender={settingsChangedSinceRender}
             presets={presets}
             onSavePreset={handleSavePreset}
@@ -758,14 +993,78 @@ export default function App() {
             busy={busy}
             regionTool={regionTool}
             shapeTool={shapeTool}
-            onChange={(patch) => setEditOps({ ...editOps, ...patch })}
-            onReset={() => setEditOps(DEFAULT_OPS)}
+            onChange={changeEditOps}
+            onReset={() => applyEditOps(DEFAULT_OPS)}
             onHoldOriginal={setShowOriginal}
             onShapeTool={setRegionShapeTool}
             onApply={handleApplyEdit}
           />
         </div>
       </div>
+
+      {confirmPaid && (
+        <Modal
+          onClose={() => setConfirmPaid(null)}
+          ariaLabel={
+            confirmPaid.parentLabel
+              ? `New render from ${confirmPaid.parentLabel} · paid`
+              : "Start paid render?"
+          }
+        >
+          <div className="confirm-box">
+            <div className="confirm-title">
+              {confirmPaid.parentLabel
+                ? `New render from ${confirmPaid.parentLabel} · paid`
+                : "Start paid render?"}
+            </div>
+            <div className="confirm-line">
+              <span>Engine</span>
+              <strong>{model ? modelName(model) : "No engine selected"}</strong>
+            </div>
+            <div className="confirm-line">
+              <span>Cost</span>
+              <strong>{renderCostLabel(model)}</strong>
+            </div>
+            {!confirmPaid.parentLabel && (
+              <label className="confirm-check">
+                <input
+                  type="checkbox"
+                  checked={skipPaidConfirm}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSkipPaidConfirm(checked);
+                    if (checked) localStorage.setItem(PAID_CONFIRM_KEY, "skip");
+                    else localStorage.removeItem(PAID_CONFIRM_KEY);
+                  }}
+                />
+                Don't ask again for paid renders
+              </label>
+            )}
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="btn-confirm-cancel"
+                onClick={() => setConfirmPaid(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-confirm-go"
+                onClick={() => {
+                  const parentId = confirmPaid.parentId;
+                  setConfirmPaid(null);
+                  void runRender(parentId);
+                }}
+              >
+                {confirmPaid.parentLabel
+                  ? `Render from ${confirmPaid.parentLabel}`
+                  : "Render"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {compare && (
         <Modal
