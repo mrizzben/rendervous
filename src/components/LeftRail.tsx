@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Design, ProjectSummary } from "../api";
 import { ACCEPTED_TYPES } from "../api";
 import {
@@ -20,6 +20,9 @@ interface LeftRailProps {
   onRenameProject: (id: number, name: string) => void;
   onUpload: (file: File | null) => void;
   uploadError: string;
+  uploading: boolean;
+  uploadNotice: string;
+  addedDesignId: number | null;
   onArchiveProject: (id: number) => void;
   onDeleteProject: (id: number) => void;
   onArchiveDesign: (id: number, archived: boolean) => void;
@@ -37,6 +40,9 @@ export default function LeftRail({
   onRenameProject,
   onUpload,
   uploadError,
+  uploading,
+  uploadNotice,
+  addedDesignId,
   onArchiveProject,
   onDeleteProject,
   onArchiveDesign,
@@ -47,6 +53,20 @@ export default function LeftRail({
   const [renameValue, setRenameValue] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusedRef = useRef<number | null>(null);
+
+  // After an import, bring the new design row into view and focus it once.
+  useEffect(() => {
+    if (addedDesignId == null || focusedRef.current === addedDesignId) return;
+    const row = listRef.current?.querySelector<HTMLElement>(
+      `[data-design-id="${addedDesignId}"]`,
+    );
+    if (!row) return;
+    focusedRef.current = addedDesignId;
+    row.scrollIntoView({ block: "nearest" });
+    row.focus();
+  }, [addedDesignId, designs]);
 
   const activeProject = projects.find((p) => p.id === projectId) ?? null;
   const commitRename = () => {
@@ -165,20 +185,36 @@ export default function LeftRail({
 
       <button
         className="btn-import"
-        disabled={projectId == null}
+        disabled={projectId == null || uploading}
         onClick={() => fileRef.current?.click()}
         title={
-          projectId == null
-            ? "Create a project first"
-            : "Import a 3D viewport render / clay model image"
+          uploading
+            ? "Importing your design…"
+            : projectId == null
+              ? "Create a project first"
+              : "Import a 3D viewport render / clay model image"
         }
       >
-        <PlusIcon size={15} />
-        <span>Import design</span>
+        {uploading ? (
+          <>
+            <span className="spinner" />
+            <span>Importing…</span>
+          </>
+        ) : (
+          <>
+            <PlusIcon size={15} />
+            <span>Import design</span>
+          </>
+        )}
       </button>
       {uploadError && <div className="rail-err">{uploadError}</div>}
+      {uploadNotice && (
+        <div className="rail-notice" role="status">
+          {uploadNotice}
+        </div>
+      )}
 
-      <div className="rail-list">
+      <div className="rail-list" ref={listRef}>
         {shownDesigns.length === 0 && (
           <div className="rail-empty">
             {projectId == null
@@ -191,6 +227,7 @@ export default function LeftRail({
         {shownDesigns.map((d) => (
           <div
             key={d.id}
+            data-design-id={d.id}
             className={`view-item ${d.id === designId ? "active" : ""} ${
               d.archived ? "archived-design" : ""
             }`}
@@ -268,6 +305,7 @@ export default function LeftRail({
         ref={fileRef}
         type="file"
         accept={ACCEPTED_TYPES}
+        disabled={uploading}
         style={{ display: "none" }}
         onChange={(e) => {
           onUpload(e.target.files?.[0] ?? null);

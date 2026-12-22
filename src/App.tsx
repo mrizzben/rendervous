@@ -61,6 +61,9 @@ export default function App() {
   const [serverKey, setServerKey] = useState(false);
   const [banner, setBanner] = useState("");
   const [uploadError, setUploadError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [addedDesignId, setAddedDesignId] = useState<number | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -185,6 +188,12 @@ export default function App() {
     return () => clearInterval(iv);
   }, [busy]);
 
+  useEffect(() => {
+    if (!uploadNotice) return;
+    const t = window.setTimeout(() => setUploadNotice(""), 4000);
+    return () => window.clearTimeout(t);
+  }, [uploadNotice]);
+
   // one shared catch: show the error message in the banner
   const fail = (e: unknown) =>
     setBanner(e instanceof Error ? e.message : String(e));
@@ -237,9 +246,10 @@ export default function App() {
   };
 
   const handleUpload = async (file: File | null) => {
-    if (!file || projectId == null) return;
+    if (!file || projectId == null || uploading) return;
     setBanner("");
     setUploadError("");
+    setUploadNotice("");
     // Shared validation for the rail picker and stage drop/browse.
     if (!ACCEPTED_LIST.includes(file.type)) {
       setUploadError("Only JPEG, PNG or WebP images.");
@@ -249,10 +259,12 @@ export default function App() {
       setUploadError(`Image is too large — the max file size is ${MAX_UPLOAD_MB} MB.`);
       return;
     }
+    setUploading(true);
     try {
       const isFirst = designs.length === 0;
+      const designName = isFirst ? "Reference" : file.name;
       const [d, dims] = await Promise.all([
-        uploadDesign(projectId, isFirst ? "Reference" : file.name, file),
+        uploadDesign(projectId, designName, file),
         measureImage(file).catch(() => null),
       ]);
       setDesignRatio(dims?.ratio ?? null);
@@ -263,8 +275,12 @@ export default function App() {
       }
       await reload();
       setDesignId(d.id);
+      setAddedDesignId(d.id);
+      setUploadNotice(`Added "${designName}"`);
     } catch (e) {
       fail(e);
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -568,6 +584,9 @@ export default function App() {
           onRenameProject={handleRenameProject}
           onUpload={handleUpload}
           uploadError={uploadError}
+          uploading={uploading}
+          uploadNotice={uploadNotice}
+          addedDesignId={addedDesignId}
           onArchiveProject={handleArchiveProject}
           onDeleteProject={handleDeleteProject}
           onArchiveDesign={handleArchiveDesign}
@@ -596,6 +615,7 @@ export default function App() {
             onEditApply={runEdit}
             onUpload={handleUpload}
             uploadError={uploadError}
+            uploading={uploading}
             onCreateProject={() => {
               const name = window.prompt(
                 "Name the new project",

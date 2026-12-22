@@ -57,6 +57,7 @@ interface CanvasStageProps {
   onEditApply?: (edit: EditSpec) => void;
   onUpload: (f: File | null) => void;
   uploadError?: string;
+  uploading?: boolean;
   onCreateProject: () => void;
 }
 
@@ -79,6 +80,7 @@ export default function CanvasStage({
   onEditApply,
   onUpload,
   uploadError,
+  uploading,
   onCreateProject,
 }: CanvasStageProps) {
   const { ref: wrapRef, set: setSplit } = useSplit<HTMLDivElement>();
@@ -315,18 +317,24 @@ export default function CanvasStage({
           </div>
           <h2>Import your design</h2>
           <p>Drop a SketchUp viewport, clay render or exported view.</p>
-          <label className="btn-cta file-cta">
-            Browse files
-            <input
-              type="file"
-              accept={ACCEPTED_TYPES}
-              style={{ display: "none" }}
-              onChange={(e) => {
-                onUpload(e.target.files?.[0] ?? null);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          {uploading ? (
+            <div className="btn-cta file-cta importing" role="status">
+              <span className="spinner" /> Importing…
+            </div>
+          ) : (
+            <label className="btn-cta file-cta">
+              Browse files
+              <input
+                type="file"
+                accept={ACCEPTED_TYPES}
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  onUpload(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
         </>
       )}
     </div>
@@ -575,6 +583,11 @@ export default function CanvasStage({
       {uploadError && (
         <div className="stage-err" role="alert">
           {uploadError}
+        </div>
+      )}
+      {uploading && (
+        <div className="stage-importing" role="status">
+          <span className="spinner" /> Importing…
         </div>
       )}
       <div className="stage-caption">
