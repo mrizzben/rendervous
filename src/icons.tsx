@@ -1,6 +1,5 @@
-// Minimal inline SVG icon set (lucide-style, 1.5px stroke).
-// Hand-written to keep the repo dependency-free; aria-hidden by default —
-// icon buttons must carry their own accessible label via title/aria-label.
+// Small inline icon set for app chrome; editor tool controls use lucide-react.
+// Decorative SVGs are aria-hidden; icon-only buttons need their own title/label.
 
 import type { SVGProps } from "react";
 
@@ -133,6 +132,20 @@ export const SparklesIcon = (p: P) => (
   <Icon {...p}>
     <path d="M12 4 13.5 9.5 19 11l-5.5 1.5L12 18l-1.5-5.5L5 11l5.5-1.5L12 4z" />
     <path d="M5 19 6 21M19 3l1 2M18 19l1.5 1.5" />
+  </Icon>
+);
+
+export const InfoIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5" />
+    <path d="M12 7.5v.01" />
+  </Icon>
+);
+
+export const ChevronDownIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="m6 9 6 6 6-6" />
   </Icon>
 );
 

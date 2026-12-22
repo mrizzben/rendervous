@@ -8,6 +8,7 @@ import base64
 import contextlib
 import io
 import json
+import logging
 import os
 import queue
 import threading
@@ -20,10 +21,39 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageDraw, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 
-from . import db, geometry, prompt_builder
+from . import db, geometry, model_catalog, prompt_builder
 from . import openrouter as or_
 
-app = FastAPI(title="Rendervous")
+
+def _refresh_model_catalog(stop: threading.Event) -> None:
+    logger = logging.getLogger(__name__)
+    cache_path = Path(db.DATA_DIR) / "models_catalog.json"
+    while not stop.is_set():
+        try:
+            if model_catalog.refresh_catalog(cache_path):
+                logger.info("Refreshed the OpenRouter image-model catalog")
+        except Exception as exc:  # noqa: BLE001 — stale catalog remains usable
+            logger.warning("Model catalog refresh failed: %s", exc)
+        if stop.wait(model_catalog.REFRESH_INTERVAL_SECONDS // 2):
+            return
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    stop = threading.Event()
+    threading.Thread(
+        target=_refresh_model_catalog,
+        args=(stop,),
+        daemon=True,
+        name="rendervous-model-catalog",
+    ).start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
+app = FastAPI(title="Rendervous", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -549,6 +579,20 @@ async def upload_design(
     path = _save_bytes(data, ext)
     did = db.create_design(project_id, name.strip() or "Reference", path)
     return {"id": did, "name": name, "image_url": _image_url(path)}
+
+
+class DesignRename(BaseModel):
+    name: str
+
+
+@app.patch("/api/designs/{design_id}")
+def rename_design(design_id: int, req: DesignRename):
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name cannot be empty")
+    if not db.update_design(design_id, name):
+        raise HTTPException(status_code=404, detail="design not found")
+    return {"ok": True, "id": design_id, "name": name}
 
 
 @app.post("/api/designs/{design_id}/archive")

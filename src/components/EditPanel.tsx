@@ -1,3 +1,13 @@
+import {
+  FlipHorizontal2,
+  FlipVertical2,
+  Lasso,
+  Paintbrush,
+  Pentagon,
+  RotateCcw,
+  RotateCw,
+  Square,
+} from "lucide-react";
 import type { EditOps } from "../lib/imageEdit";
 import { isDirty } from "../lib/imageEdit";
 
@@ -6,6 +16,7 @@ import { isDirty } from "../lib/imageEdit";
  *  upstream (App) which stores the result as a new minor revision. */
 interface EditPanelProps {
   ops: EditOps;
+  showOriginal: boolean;
   disabled: boolean; // no current render to edit
   busy: boolean;
   regionTool: boolean; // AI region-select tool active on the stage
@@ -15,6 +26,9 @@ interface EditPanelProps {
   onHoldOriginal: (hold: boolean) => void;
   onShapeTool: (k: "rect" | "lasso" | "pen" | "poly") => void;
   onApply: () => void;
+  engineName: string;
+  engineCost: string;
+  onCollapse: () => void;
 }
 
 type NumKey =
@@ -26,29 +40,35 @@ type NumKey =
   | "sharpen"
   | "vignette";
 
-const SET = (id: NumKey, label: string, min: number, max: number) => ({
-  id,
-  label,
-  min,
-  max,
-});
-const SLIDERS = [
-  SET("straighten", "Straighten", -10, 10),
-  SET("exposure", "Exposure", -100, 100),
-  SET("contrast", "Contrast", -100, 100),
-  SET("temperature", "Temperature", -100, 100),
-  SET("saturation", "Saturation", -100, 100),
-  SET("sharpen", "Sharpen", 0, 100),
-  SET("vignette", "Vignette", 0, 100),
-] as const;
-
-const ROTATE_DIRS: { id: 90 | 270; label: string; title: string }[] = [
-  { id: 270, label: "⟲", title: "Rotate 90° left" },
-  { id: 90, label: "⟳", title: "Rotate 90° right" },
+const SLIDERS: Record<NumKey, { label: string; min: number; max: number }> = {
+  straighten: { label: "Straighten", min: -10, max: 10 },
+  exposure: { label: "Exposure", min: -100, max: 100 },
+  contrast: { label: "Contrast", min: -100, max: 100 },
+  temperature: { label: "White balance", min: -100, max: 100 },
+  saturation: { label: "Saturation", min: -100, max: 100 },
+  sharpen: { label: "Sharpen", min: 0, max: 100 },
+  vignette: { label: "Vignette", min: 0, max: 100 },
+};
+const SLIDER_GROUPS: { title: string; ids: NumKey[] }[] = [
+  { title: "Tone", ids: ["exposure", "contrast", "temperature", "saturation"] },
+  { title: "Detail", ids: ["sharpen", "vignette"] },
+  { title: "Framing", ids: ["straighten"] },
 ];
+
+const ROTATE_DIRS = [
+  { id: 270, Icon: RotateCcw, title: "Rotate 90° left" },
+  { id: 90, Icon: RotateCw, title: "Rotate 90° right" },
+] as const;
+const REGION_TOOLS = [
+  { key: "rect", label: "Box", Icon: Square, title: "Drag a rectangle on the stage" },
+  { key: "lasso", label: "Lasso", Icon: Lasso, title: "Draw a freeform outline on the stage" },
+  { key: "poly", label: "Polygon", Icon: Pentagon, title: "Click to place corners and close the polygon" },
+  { key: "pen", label: "Brush", Icon: Paintbrush, title: "Paint the area with a brush highlighter" },
+] as const;
 
 export default function EditPanel({
   ops,
+  showOriginal,
   disabled,
   busy,
   regionTool,
@@ -58,9 +78,16 @@ export default function EditPanel({
   onHoldOriginal,
   onShapeTool,
   onApply,
+  engineName,
+  engineCost,
+  onCollapse,
 }: EditPanelProps) {
   const dirty = isDirty(ops);
   const off = disabled || busy;
+  // AI region selections are drawn on the unrotated/unflipped render, so the
+  // region tools stay off while local geometry ops are non-identity.
+  const geometryEdited =
+    ops.rotate !== 0 || ops.flipH || ops.flipV || ops.straighten !== 0;
 
   const disp = (id: NumKey): string => {
     const v = ops[id];
@@ -72,8 +99,24 @@ export default function EditPanel({
   return (
     <aside className="controls edit-panel">
       <div className="ctl-head">
-        <span className="rail-title">Edit</span>
-        <span className="dim">model-free · instant</span>
+        <div className="ctl-head-main">
+          <span className="rail-title">Edit</span>
+          <span className="dim">local tools free · instant</span>
+        </div>
+        <button
+          type="button"
+          className="pane-collapse-btn"
+          aria-label="Collapse controls"
+          title="Collapse controls"
+          onClick={onCollapse}
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="dim ctl-note">
+        Local adjustments apply to this render only — no re-render. Region edit
+        (AI) uses your chosen engine and is billed per use.
       </div>
 
       {disabled ? (
@@ -86,110 +129,139 @@ export default function EditPanel({
         </div>
       )}
 
-      {/* geometry buttons */}
-      <div className="ctl">
-        <div className="ctl-label">Geometry</div>
-        <div className="chips">
-          {ROTATE_DIRS.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className="chip"
-              disabled={off}
-              title={r.title}
-              onClick={() => {
-                const next = (ops.rotate + r.id) % 360;
-                const rot = (next === 90 ? 90 : next === 180 ? 180 : next === 270 ? 270 : 0) as 0 | 90 | 180 | 270;
-                onChange({ rotate: rot });
-              }}
-            >
-              {r.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`chip ${ops.flipH ? "active" : ""}`}
-            disabled={off}
-            onClick={() => onChange({ flipH: !ops.flipH })}
-          >
-            Flip H
-          </button>
-          <button
-            type="button"
-            className={`chip ${ops.flipV ? "active" : ""}`}
-            disabled={off}
-            onClick={() => onChange({ flipV: !ops.flipV })}
-          >
-            Flip V
-          </button>
-        </div>
-      </div>
-
-      {/* model-flow tools: region edit via the engine */}
-      <div className="ctl">
-        <div className="ctl-label">Region edit · AI</div>
-        <div className="chips">
-          {(["rect", "lasso", "poly", "pen"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              className={`chip ${regionTool && shapeTool === k ? "active" : ""}`}
-              disabled={off}
-              onClick={() => onShapeTool(k)}
-                title={
-                  k === "rect"
-                    ? "Drag a rectangle on the stage"
-                    : k === "lasso"
-                      ? "Draw a freeform outline on the stage"
-                      : k === "poly"
-                        ? "Click to place corners — click the first corner (or double-click) to close"
-                        : "Paint the area with a brush highlighter"
-                }
-              >
-                {k === "rect" ? "Box" : k === "lasso" ? "Lasso" : k === "poly" ? "Polygon" : "Brush"}
-            </button>
-          ))}
-        </div>
-        {regionTool && (
-          <div className="dim ctl-note">
-            Draw the shape on the stage, describe the change, press Apply edit —
-            the engine changes only that area. Click the active chip again to
-            stop selecting.
-          </div>
-        )}
-      </div>
-
-      {SLIDERS.map((s) => (
-        <div className="ctl" key={s.id}>
-          <div className="ctl-label">
-            {s.label}
-            <span className="fid-val">{disp(s.id)}</span>
-          </div>
-          <input
-            type="range"
-            min={s.min}
-            max={s.max}
-            value={ops[s.id]}
-            disabled={off}
-            onChange={(e) => onChange({ [s.id]: Number(e.target.value) })}
-          />
+      {SLIDER_GROUPS.map((group) => (
+        <div className="edit-group" key={group.title}>
+          <span className="rail-title">{group.title}</span>
+          {group.ids.map((id) => {
+            const s = SLIDERS[id];
+            return (
+              <div className="ctl" key={id}>
+                <div className="ctl-label">
+                  {s.label}
+                  <span className="fid-val">{disp(id)}</span>
+                </div>
+                <input
+                  id={`edit-${id}`}
+                  type="range"
+                  aria-label={s.label}
+                  aria-valuetext={disp(id)}
+                  min={s.min}
+                  max={s.max}
+                  value={ops[id]}
+                  disabled={off}
+                  onChange={(e) =>
+                    onChange({ [id]: Number(e.target.value) } as Partial<EditOps>)
+                  }
+                />
+              </div>
+            );
+          })}
+          {group.title === "Framing" && (
+            <div className="ctl">
+              <div className="ctl-label">Geometry</div>
+              <div className="chips">
+                {ROTATE_DIRS.map(({ id, Icon, title }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="chip tool-icon"
+                    disabled={off}
+                    title={title}
+                    aria-label={title}
+                    onClick={() => {
+                      const next = (ops.rotate + id) % 360;
+                      let rot: 0 | 90 | 180 | 270 = 0;
+                      if (next === 90) rot = 90;
+                      else if (next === 180) rot = 180;
+                      else if (next === 270) rot = 270;
+                      onChange({ rotate: rot });
+                    }}
+                  >
+                    <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`chip tool-with-label ${ops.flipH ? "active" : ""}`}
+                  aria-pressed={ops.flipH}
+                  disabled={off}
+                  onClick={() => onChange({ flipH: !ops.flipH })}
+                >
+                  <FlipHorizontal2 size={14} strokeWidth={1.7} aria-hidden="true" />
+                  <span>Flip H</span>
+                </button>
+                <button
+                  type="button"
+                  className={`chip tool-with-label ${ops.flipV ? "active" : ""}`}
+                  aria-pressed={ops.flipV}
+                  disabled={off}
+                  onClick={() => onChange({ flipV: !ops.flipV })}
+                >
+                  <FlipVertical2 size={14} strokeWidth={1.7} aria-hidden="true" />
+                  <span>Flip V</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ))}
+
+      {/* region edit uses the paid engine and always asks first */}
+      <div className="ctl">
+        <div className="ctl-label">
+          Region edit · AI
+          <span className="paid-badge">Paid</span>
+        </div>
+        <div className="chips">
+          {REGION_TOOLS.map(({ key, label, Icon, title }) => (
+            <button
+              key={key}
+              type="button"
+              className={`chip tool-with-label ${regionTool && !geometryEdited && shapeTool === key ? "active" : ""}`}
+              aria-pressed={regionTool && !geometryEdited && shapeTool === key}
+              disabled={off || geometryEdited}
+              onClick={() => onShapeTool(key)}
+              title={title}
+            >
+              <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        {geometryEdited ? (
+          <div className="dim ctl-note">
+            Region edits are disabled while Geometry (rotate, flip, straighten)
+            is active — reset it to select an area.
+          </div>
+        ) : (
+          <>
+            <div className="dim ctl-note">
+              Uses {engineName} on the selected area only — billed per use ·
+              {" "}
+              {engineCost}. Confirmation appears before any charge.
+            </div>
+            {regionTool && (
+              <div className="dim ctl-note">
+                Draw the shape on the stage, describe the change, press Retouch
+                selection (AI) — the engine changes only that area. Click the
+                active chip again to stop selecting.
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <div className="render-footer">
         <div className="edit-footer-row">
           <button
             type="button"
             className="btn-edit-cancel"
+            aria-pressed={showOriginal}
             disabled={!dirty || off}
-            onPointerDown={(e) => {
-              if (e.button === 0) onHoldOriginal(true);
-            }}
-            onPointerUp={() => onHoldOriginal(false)}
-            onPointerLeave={() => onHoldOriginal(false)}
-            title="Hold to preview the original render on the stage"
+            onClick={() => onHoldOriginal(!showOriginal)}
+            title="Preview the original render on the stage"
           >
-            Hold&nbsp;original
+            Show&nbsp;original
           </button>
           <button
             type="button"
@@ -206,11 +278,11 @@ export default function EditPanel({
           disabled={!dirty || off}
           onClick={onApply}
         >
-          {busy ? "Saving…" : "Apply edit"}
+          {busy ? "Saving…" : "Apply local edits"}
         </button>
         <div className="dim ctl-note">
-          Applies to the current render and is stored as the next minor version
-          (v2 → v2.1) — instant, no engine cost.
+          Local edits apply to the current render and save as a new minor
+          revision — instant, no engine cost.
         </div>
       </div>
     </aside>

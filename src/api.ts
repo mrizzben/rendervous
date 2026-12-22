@@ -33,6 +33,7 @@ export interface Job {
     cfg: number;
     denoise: number;
     seed: number;
+    settings?: Settings;
   };
   created_at?: string;
 }
@@ -43,6 +44,7 @@ export interface ProjectSummary {
   created_at: string;
   design_count: number;
   visualization_count: number;
+  render_count: number;
   archived: boolean;
 }
 
@@ -52,7 +54,15 @@ export interface Revision {
   label: string;
   prompt: string;
   model: string | null;
-  params: Job["params"] | null;
+  params:
+    | (Job["params"] & {
+        aspect_ratio?: string | null;
+        settings?: Partial<Settings>;
+        edit?: { instruction?: string; kind?: string } | null;
+        edit_kind?: string;
+        tools?: Record<string, unknown>;
+      })
+    | null;
   image_url: string | null;
   created_at: string;
 }
@@ -300,6 +310,13 @@ export function deleteProject(id: number): Promise<unknown> {
   return jfetch<unknown>(`/api/projects/${id}`, { method: "DELETE" });
 }
 
+export function renameDesign(id: number, name: string): Promise<unknown> {
+  return jfetch<unknown>(`/api/designs/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function setDesignArchived(
   id: number,
   archived: boolean,
@@ -441,29 +458,54 @@ export const MAX_UPLOAD_MB = 10;
 
 // --- polling ----------------------------------------------------------------
 
+export class RenderCancelledError extends Error {
+  constructor() {
+    super("Render cancelled");
+    this.name = "RenderCancelledError";
+  }
+}
+
 export async function pollUntil<T>(
   fn: () => Promise<T>,
   isDone: (v: T) => boolean,
   intervalMs = 2000,
   timeoutMs = 900_000,
+  opts: { signal?: AbortSignal; onTick?: (v: T) => void } = {},
 ): Promise<T> {
   // A job that never reaches a terminal state (worker died, server restarted
   // mid-render) must not spin the Render button forever.
   const t0 = Date.now();
   // eslint-disable-next-line no-constant-condition
   while (true) {
+    if (opts.signal?.aborted) throw new RenderCancelledError();
     const v = await wait(0).then(fn);
+    if (opts.signal?.aborted) throw new RenderCancelledError();
+    opts.onTick?.(v);
     if (isDone(v)) return v;
     if (Date.now() - t0 > timeoutMs)
       throw new Error(
         "Render timed out — the job may still finish; check the filmstrip later.",
       );
-    await wait(intervalMs);
+    await wait(intervalMs, opts.signal);
   }
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((res) => setTimeout(res, ms));
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new RenderCancelledError());
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new RenderCancelledError());
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 // --- formatting -------------------------------------------------------------
@@ -472,21 +514,88 @@ export function fmtPrice(
   usd: number | string | null | undefined,
   unit?: PriceUnit | null,
 ): string {
-  if (usd == null) return "—";
+  if (usd == null) return "price not listed";
   const n = Number(usd);
-  if (Number.isNaN(n)) return "—";
+  if (Number.isNaN(n)) return "price not listed";
   // Display in the same unit OpenRouter uses on its models page: per image,
   // per megapixel, or per million tokens. Trailing zeros stripped (like the
   // site, which shows "$0.03 per image", not "$0.030").
-  const trim = (x: number) => String(Number(x.toFixed(4)));
   switch (unit) {
     case "megapixel":
-      return `$${trim(n)}/MP`;
-    case "token":
-      return `$${n * 1e6 >= 100 ? (n * 1e6).toFixed(0) : trim(n * 1e6)}/M tok`;
+      return `$${trimUsd(n)} per megapixel`;
+    case "token": {
+      const perM = n * 1e6;
+      return `$${perM >= 100 ? perM.toFixed(0) : trimUsd(perM)} per million output tokens`;
+    }
     default: // "image" (or unknown) — per image
-      return `$${trim(n)}/img`;
+      return `$${trimUsd(n)} per image`;
   }
+}
+
+function trimUsd(n: number): string {
+  return String(Number(n.toFixed(4)));
+}
+
+/** Provider's human name when the catalog supplies one, else the short slug. */
+export function modelName(m: { id: string; name?: string | null }): string {
+  const name = m.name?.trim();
+  return name || shortModel(m.id);
+}
+
+/** Per-render estimate for token/megapixel models, using an explicit typical
+ *  output band and keeping the listed rate as secondary detail. */
+export function renderPriceEstimate(m: ModelInfo | null): {
+  primary: string;
+  detail: string;
+} {
+  if (!m || m.price_usd == null) {
+    return {
+      primary: "Cost not listed",
+      detail: "Check the provider's model page for current pricing.",
+    };
+  }
+  const rate = Number(m.price_usd);
+  if (m.price_unit === "image") {
+    return {
+      primary: `$${trimUsd(rate)} per render`,
+      detail: "Billed per generated image.",
+    };
+  }
+  if (m.price_unit === "token") {
+    const lo = rate * 1000;
+    const hi = rate * 3000;
+    const loS = trimUsd(lo);
+    const hiS = trimUsd(hi);
+    return {
+      primary:
+        loS === hiS
+          ? `Estimated $${loS} per render`
+          : `Estimated $${loS}–$${hiS} per render`,
+      detail: `Assumes 1K–3K output tokens · ${fmtPrice(m.price_usd, "token")}`,
+    };
+  }
+  if (m.price_unit === "megapixel") {
+    const lo = rate * 1;
+    const hi = rate * 2;
+    const loS = trimUsd(lo);
+    const hiS = trimUsd(hi);
+    return {
+      primary:
+        loS === hiS
+          ? `Estimated $${loS} per render`
+          : `Estimated $${loS}–$${hiS} per render`,
+      detail: `Assumes 1–2 MP output · ${fmtPrice(m.price_usd, "megapixel")}`,
+    };
+  }
+  return {
+    primary: fmtPrice(m.price_usd, m.price_unit),
+    detail: "Listed price from the OpenRouter model catalog.",
+  };
+}
+
+/** Compact per-render label for header/footer summaries. */
+export function renderCostLabel(m: ModelInfo | null): string {
+  return renderPriceEstimate(m).primary;
 }
 
 export function shortModel(id: string): string {
@@ -495,9 +604,96 @@ export function shortModel(id: string): string {
   return slash >= 0 ? id.slice(slash + 1) : id;
 }
 
+/** Readable label for imported screenshot designs; full names stay in title. */
+export function designDisplayName(name: string): string {
+  const m = name
+    .trim()
+    .match(
+      /^Screenshot\s+(\d{4})-(\d{2})-(\d{2})\s+at\s+(\d{2})[.:](\d{2})[.:](\d{2})(?:\.\w+)?$/i,
+    );
+  if (!m) return name;
+  return `Screenshot ${m[3]}/${m[2]} ${m[4]}:${m[5]}`;
+}
+
+/** Default name for a newly imported design: strips extensions and turns raw
+ *  "Screenshot …" filenames into labels whose distinguishing time fits. */
+export function defaultDesignName(
+  fileName: string,
+  isFirst: boolean,
+  index: number,
+): string {
+  if (isFirst) return "Reference";
+  const clean = fileName.replace(/\.[^.]+$/, "").trim();
+  const display = designDisplayName(clean);
+  return display !== clean ? display : clean || `Design ${index}`;
+}
+
+export interface ErrorInfo {
+  text: string;
+  keyFix?: boolean;
+  retryable?: boolean;
+}
+
+/** Translate raw HTTP/provider failures into plain language plus recovery. */
+export function describeError(e: unknown): ErrorInfo {
+  const raw = e instanceof Error ? e.message : String(e);
+  const match = raw.match(/^(?:OpenRouter error\s+)?(\d{3})\b/i);
+  const status = match ? Number(match[1]) : 0;
+  if (status === 401 || /\b401\b/.test(raw)) {
+    return {
+      text: "Your OpenRouter key was rejected — check or clear it in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 402 || /\b402\b/.test(raw)) {
+    return {
+      text: "OpenRouter reports insufficient credit for this key — add credit or switch keys in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 429 || /\b429\b/.test(raw)) {
+    return {
+      text: "OpenRouter rate-limited this request — wait a moment and try again.",
+      retryable: true,
+    };
+  }
+  if (status >= 500) {
+    return {
+      text: `The render service hit a server error (${status}) — try again in a moment.`,
+      retryable: true,
+    };
+  }
+  if (/timed out/i.test(raw)) {
+    return {
+      text: "The render timed out — the job may still finish; check the filmstrip later.",
+    };
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+    return {
+      text: "Could not reach the render service — check your connection and try again.",
+      retryable: true,
+    };
+  }
+  if (status === 400) {
+    return { text: `The request was rejected: ${raw.replace(/^400\s*/, "")}` };
+  }
+  return { text: raw };
+}
+
 export function fmtDate(iso: string): string {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+
+export function fmtDay(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(d.getTime())
+    ? iso
+    : d.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
 }
 
 export type { ApiDesign };
