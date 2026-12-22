@@ -41,7 +41,6 @@ import Modal from "./components/Modal";
 import VisualizePanel from "./components/VisualizePanel";
 import EditPanel from "./components/EditPanel";
 import { bakeEdit, DEFAULT_OPS, type EditOps } from "./lib/imageEdit";
-import PromptPanel from "./components/PromptPanel";
 import {
   DEFAULT_SETTINGS,
   loadPresets,
@@ -480,6 +479,9 @@ export default function App() {
 
   return (
     <div className="studio">
+      <div className="narrow-notice" role="note">
+        Desktop studio — widen your window to 1024px or scroll sideways.
+      </div>
       <Header
         models={models}
         modelId={modelId}
@@ -537,14 +539,6 @@ export default function App() {
               handleNewProject(name.trim() || "Untitled Project");
             }}
           />
-          {activeDesign && stageTab === "render" && (
-            <PromptPanel
-              value={settings.custom_instruction ?? ""}
-              onChange={(v) =>
-                setSettings({ ...settings, custom_instruction: v })
-              }
-            />
-          )}
           </div>
           <Filmstrip
             revisions={revisions}

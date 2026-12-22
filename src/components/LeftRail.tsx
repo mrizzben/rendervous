@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Design, ProjectSummary } from "../api";
 import { ACCEPTED_LIST, ACCEPTED_TYPES, MAX_UPLOAD_MB } from "../api";
 import {
   ArchiveIcon,
+  DotsIcon,
   PencilIcon,
   PlusIcon,
   RestoreIcon,
@@ -45,7 +46,25 @@ export default function LeftRail({
   const [renameValue, setRenameValue] = useState("");
   const [err, setErr] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutside = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
 
   const pickFile = (f: File | undefined | null) => {
     setErr("");
@@ -81,19 +100,85 @@ export default function LeftRail({
     <aside className="rail">
       <div className="rail-head">
         <div className="rail-title">Project</div>
-        <select
-          className="sel project-sel"
-          value={projectId ?? ""}
-          onChange={(e) => onProject(Number(e.target.value))}
-        >
-          {projects.length === 0 && <option value="">—</option>}
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-              {p.archived ? " · archived" : ""}
-            </option>
-          ))}
-        </select>
+        <div className="project-row">
+          <select
+            className="sel project-sel"
+            value={projectId ?? ""}
+            onChange={(e) => onProject(Number(e.target.value))}
+          >
+            {projects.length === 0 && <option value="">—</option>}
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.archived ? " · archived" : ""}
+              </option>
+            ))}
+          </select>
+          {activeProject && (
+            <div className="proj-menu-wrap" ref={menuRef}>
+              <button
+                type="button"
+                className="rail-mini icon-only proj-more"
+                aria-label="Project actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                title="Project actions"
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <DotsIcon size={15} />
+              </button>
+              {menuOpen && (
+                <div className="proj-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setRenameValue(activeProject.name);
+                      setRenaming(true);
+                    }}
+                  >
+                    <PencilIcon size={13} />
+                    <span>Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    title={
+                      activeProject.archived
+                        ? "Restore this project to the active list"
+                        : "Archive this project (hidden, not deleted)"
+                    }
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onArchiveProject(projectId!);
+                    }}
+                  >
+                    {activeProject.archived ? (
+                      <RestoreIcon size={13} />
+                    ) : (
+                      <ArchiveIcon size={13} />
+                    )}
+                    <span>{activeProject.archived ? "Restore" : "Archive"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="danger"
+                    title="Delete this project, its designs and renders permanently"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDeleteProject(projectId!);
+                    }}
+                  >
+                    <TrashIcon size={13} />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         {renaming ? (
           <input
             className="inp new-proj"
@@ -135,45 +220,6 @@ export default function LeftRail({
             </button>
           </div>
         )}
-        {activeProject && (
-          <div className="rail-manage">
-            <button
-              className="rail-mini"
-              title="Rename this project"
-              onClick={() => {
-                setRenameValue(activeProject!.name);
-                setRenaming(true);
-              }}
-            >
-              <PencilIcon size={13} />
-              <span>Rename</span>
-            </button>
-            <button
-              className="rail-mini"
-              title={
-                activeProject.archived
-                  ? "Restore this project to the active list"
-                  : "Archive this project (hidden, not deleted)"
-              }
-              onClick={() => onArchiveProject(projectId!)}
-            >
-              {activeProject.archived ? (
-                <RestoreIcon size={13} />
-              ) : (
-                <ArchiveIcon size={13} />
-              )}
-              <span>{activeProject.archived ? "Restore" : "Archive"}</span>
-            </button>
-            <button
-              className="rail-mini danger"
-              title="Delete this project, its designs and renders permanently"
-              onClick={() => onDeleteProject(projectId!)}
-            >
-              <TrashIcon size={13} />
-              <span>Delete</span>
-            </button>
-          </div>
-        )}
       </div>
 
       <button
@@ -195,10 +241,10 @@ export default function LeftRail({
         {shownDesigns.length === 0 && (
           <div className="rail-empty">
             {projectId == null
-              ? "Create a project, then import your design."
+              ? "No project selected yet."
               : hasArchived
-                ? "No active views — show archived to restore, or import a new design."
-                : "No views yet — import your first design (SketchUp viewport, clay render…)."}
+                ? "No active designs — show archived to restore."
+                : "No designs in this project yet."}
           </div>
         )}
         {shownDesigns.map((d) => (
