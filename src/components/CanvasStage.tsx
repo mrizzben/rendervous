@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { ACCEPTED_TYPES, type EditSpec } from "../api";
 import { DEFAULT_OPS, drawInto, isDirty, type EditOps } from "../lib/imageEdit";
 import { DownloadIcon, GripIcon, PlusIcon } from "../icons";
@@ -79,7 +84,7 @@ export default function CanvasStage({
   onUpload,
   onCreateProject,
 }: CanvasStageProps) {
-  const { ref: wrapRef, set: setSplit } = useSplit<HTMLDivElement>();
+  const { ref: wrapRef, set: setSplit, pct, setPercent } = useSplit<HTMLDivElement>();
   const compareMode = tab === "render";
 
   // ---- Edit tab: drag a region box on the rendered result ----------------
@@ -343,6 +348,17 @@ export default function CanvasStage({
     );
   }
 
+  const onSplitKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!renderUrl) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setPercent(pct - 5);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setPercent(pct + 5);
+    }
+  };
+
   // edit-tab internals for the JSX below (image geometry + form placement)
   const ib = compareMode ? null : imageBox();
   const editPreviewOn = !compareMode && imgLoaded && (isDirty(editOps) || showOriginal);
@@ -373,6 +389,17 @@ export default function CanvasStage({
         <div
           className="stage-wrap"
           ref={wrapRef}
+          role={renderUrl ? "slider" : undefined}
+          tabIndex={renderUrl ? 0 : undefined}
+          aria-label={
+            renderUrl
+              ? `Design versus render split position: ${referenceName ?? "design"} and ${renderLabel ?? "render"}`
+              : undefined
+          }
+          aria-valuemin={renderUrl ? 0 : undefined}
+          aria-valuemax={renderUrl ? 100 : undefined}
+          aria-valuenow={renderUrl ? Math.round(pct) : undefined}
+          onKeyDown={onSplitKeyDown}
           onPointerDown={(e) => {
             if (!renderUrl || e.button !== 0) return;
             (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -545,9 +572,11 @@ export default function CanvasStage({
         </div>
       )}
       {renderUrl && (
-        <div className="stage-tabs">
+        <div className="stage-tabs" role="tablist" aria-label="Stage view">
           <button
             type="button"
+            role="tab"
+            aria-selected={compareMode}
             className={`stage-tab ${compareMode ? "active" : ""}`}
             onClick={() => onTab("render")}
           >
@@ -555,6 +584,8 @@ export default function CanvasStage({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={!compareMode}
             className={`stage-tab ${!compareMode ? "active" : ""}`}
             onClick={() => onTab("edit")}
           >
@@ -576,7 +607,9 @@ export default function CanvasStage({
               <DownloadIcon size={13} />
               Download
             </a>
-            <span className="cap-render">{renderLabel ?? "RENDER"}</span>
+            <span className="cap-render" aria-live="polite">
+              {renderLabel ?? "RENDER"}
+            </span>
           </span>
         )}
       </div>
