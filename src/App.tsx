@@ -111,6 +111,7 @@ export default function App() {
   );
   const [stageTab, setStageTab] = useState<"render" | "edit">("render");
   const [editOps, setEditOps] = useState<EditOps>(DEFAULT_OPS);
+  const [editHistory, setEditHistory] = useState<EditOps[]>([]);
   const [showOriginal, setShowOriginal] = useState(false);
   const [regionTool, setRegionTool] = useState(false); // AI region-select tool
   const [shapeTool, setShapeTool] = useState<"rect" | "lasso" | "pen" | "poly">("rect");
@@ -565,8 +566,24 @@ export default function App() {
   // Edit tab: reset the tool state when the source revision changes
   useEffect(() => {
     setEditOps(DEFAULT_OPS);
+    setEditHistory([]);
     setShowOriginal(false);
   }, [currentRev?.id]);
+
+  const applyEditOps = (next: EditOps) => {
+    setEditHistory((h) => [...h.slice(-49), editOps]);
+    setEditOps(next);
+  };
+
+  const changeEditOps = (patch: Partial<EditOps>) => {
+    applyEditOps({ ...editOps, ...patch });
+  };
+
+  const undoEdit = () => {
+    if (editHistory.length === 0) return;
+    setEditOps(editHistory[editHistory.length - 1]);
+    setEditHistory(editHistory.slice(0, -1));
+  };
 
   // Edit tab: model-free tools bake client-side, server stores the result
   const handleApplyEdit = async () => {
@@ -585,6 +602,53 @@ export default function App() {
 
   // re-render the app (so shownBanner re-evaluates) whenever the header key changes
   const [, bumpKeyTick] = useReducer((x: number) => x + 1, 0);
+
+  // Primary keyboard accelerators: Cmd/Ctrl+Enter render, 1/2 switch stage
+  // tabs, Cmd/Ctrl+Z undo local edit ops while in the Edit tab.
+  const shortcutsRef = useRef({
+    render: () => {},
+    undo: () => {},
+    tab: stageTab,
+    hasRender: false,
+    modalOpen: false,
+  });
+  shortcutsRef.current = {
+    render: () => requestRender(),
+    undo: undoEdit,
+    tab: stageTab,
+    hasRender: Boolean(currentRev?.image_url),
+    modalOpen: Boolean(confirmPaid || compare),
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = shortcutsRef.current;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key === "Enter") {
+        if (s.modalOpen) return;
+        e.preventDefault();
+        s.render();
+        return;
+      }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+        if (s.modalOpen || typing || s.tab !== "edit") return;
+        e.preventDefault();
+        s.undo();
+        return;
+      }
+      if (!mod && !e.altKey && !typing && !s.modalOpen && s.hasRender) {
+        if (e.key === "1") setStageTab("render");
+        else if (e.key === "2") setStageTab("edit");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const shownBanner: BannerState | null =
     banner ||
     (!hasUserKey() && !serverKey && !keyNoticeDismissed
@@ -751,8 +815,8 @@ export default function App() {
             busy={busy}
             regionTool={regionTool}
             shapeTool={shapeTool}
-            onChange={(patch) => setEditOps({ ...editOps, ...patch })}
-            onReset={() => setEditOps(DEFAULT_OPS)}
+            onChange={changeEditOps}
+            onReset={() => applyEditOps(DEFAULT_OPS)}
             onHoldOriginal={setShowOriginal}
             onShapeTool={setRegionShapeTool}
             onApply={handleApplyEdit}

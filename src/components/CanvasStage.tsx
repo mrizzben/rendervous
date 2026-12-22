@@ -550,6 +550,7 @@ export default function CanvasStage({
             type="button"
             className={`stage-tab ${compareMode ? "active" : ""}`}
             onClick={() => onTab("render")}
+            title="Render tab (1)"
           >
             Render
           </button>
@@ -557,6 +558,7 @@ export default function CanvasStage({
             type="button"
             className={`stage-tab ${!compareMode ? "active" : ""}`}
             onClick={() => onTab("edit")}
+            title="Edit tab (2)"
           >
             Edit
           </button>
