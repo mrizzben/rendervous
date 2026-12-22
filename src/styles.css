@@ -1277,6 +1277,16 @@ input[type="range"]:disabled {
   opacity: 0.45;
   cursor: default;
 }
+.reset-undo {
+  margin-top: 4px;
+  color: #7fe0c3;
+  border-color: #2a4a40;
+  border-style: solid;
+}
+.reset-undo:hover {
+  color: #63e6be;
+  border-color: #63e6be;
+}
 .btn-render {
   width: 100%;
   padding: 13px 14px;

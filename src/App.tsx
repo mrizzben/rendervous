@@ -573,6 +573,7 @@ export default function App() {
 
         <div className={editTab ? "pane-hidden" : "right-pane"}>
           <VisualizePanel
+            key={designId ?? "none"}
             settings={settings}
             onChange={setSettings}
             busy={busy}

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Settings } from "../api";
 import type { Preset } from "../options";
 import {
@@ -200,6 +200,18 @@ export default function VisualizePanel({
     settings.lighting as (typeof SUN_PRESET_IDS)[number],
   );
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
+  // Snapshot of the settings before "Reset render settings" so one click can
+  // undo it (the custom instruction is never touched by the reset anyway).
+  const [prevSettings, setPrevSettings] = useState<Settings | null>(null);
+  const resetRenderSettings = () => {
+    setPrevSettings(settings);
+    onChange({ ...DEFAULT_SETTINGS, custom_instruction: settings.custom_instruction });
+  };
+  const undoReset = () => {
+    if (!prevSettings) return;
+    onChange(prevSettings);
+    setPrevSettings(null);
+  };
 
   const sceneSummary = [
     settings.material === DEFAULT_SETTINGS.material
@@ -422,10 +434,15 @@ export default function VisualizePanel({
       <button
         type="button"
         className="reset-btn"
-        onClick={() => onChange(DEFAULT_SETTINGS)}
+        onClick={resetRenderSettings}
       >
-        Reset all configs to default
+        Reset render settings
       </button>
+      {prevSettings && (
+        <button type="button" className="reset-btn reset-undo" onClick={undoReset}>
+          Undo reset
+        </button>
+      )}
 
       {/* Sticky footer: prompt + Render always visible, no scrolling */}
       <div className="render-footer">
