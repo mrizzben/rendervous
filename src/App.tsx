@@ -141,6 +141,15 @@ export default function App() {
     setCompareIds([]);
   }, [designId, projectId, designRatio]);
 
+  // The Edit tab needs a render: reset to Render whenever the design/project
+  // changes or the current render disappears (deletion, failed reload).
+  useEffect(() => {
+    setStageTab("render");
+  }, [designId, projectId]);
+  useEffect(() => {
+    if (!currentRev) setStageTab("render");
+  }, [currentRev]);
+
   useEffect(() => {
     if (!busy) return;
     setElapsed(0);
@@ -470,6 +479,10 @@ export default function App() {
     }
   };
 
+  // Edit is only available while the active design has a render to edit; on
+  // every other state the Visualize pane (with the Render CTA) stays visible.
+  const editTab = stageTab === "edit" && !!currentRev;
+
   // re-render the app (so shownBanner re-evaluates) whenever the header key changes
   const [, bumpKeyTick] = useReducer((x: number) => x + 1, 0);
   const shownBanner =
@@ -519,7 +532,7 @@ export default function App() {
                 ? `${currentRev.label} · ${shortModel(currentRev.model ?? "model")}`
                 : null
             }
-            tab={stageTab}
+            tab={editTab ? "edit" : "render"}
             onTab={setStageTab}
             busy={busy}
             editOps={editOps}
@@ -537,7 +550,7 @@ export default function App() {
               handleNewProject(name.trim() || "Untitled Project");
             }}
           />
-          {activeDesign && stageTab === "render" && (
+          {activeDesign && !editTab && (
             <PromptPanel
               value={settings.custom_instruction ?? ""}
               onChange={(v) =>
@@ -558,7 +571,7 @@ export default function App() {
           />
         </div>
 
-        <div className={stageTab === "edit" ? "pane-hidden" : "right-pane"}>
+        <div className={editTab ? "pane-hidden" : "right-pane"}>
           <VisualizePanel
             settings={settings}
             onChange={setSettings}
@@ -573,7 +586,7 @@ export default function App() {
             onDeletePreset={handleDeletePreset}
           />
         </div>
-        <div className={stageTab === "edit" ? "right-pane" : "pane-hidden"}>
+        <div className={editTab ? "right-pane" : "pane-hidden"}>
           <EditPanel
             ops={editOps}
             disabled={!currentRev}

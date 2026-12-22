@@ -544,24 +544,24 @@ export default function CanvasStage({
           )}
         </div>
       )}
-      {renderUrl && (
-        <div className="stage-tabs">
-          <button
-            type="button"
-            className={`stage-tab ${compareMode ? "active" : ""}`}
-            onClick={() => onTab("render")}
-          >
-            Render
-          </button>
-          <button
-            type="button"
-            className={`stage-tab ${!compareMode ? "active" : ""}`}
-            onClick={() => onTab("edit")}
-          >
-            Edit
-          </button>
-        </div>
-      )}
+      <div className="stage-tabs">
+        <button
+          type="button"
+          className={`stage-tab ${compareMode ? "active" : ""}`}
+          onClick={() => onTab("render")}
+        >
+          Render
+        </button>
+        <button
+          type="button"
+          className={`stage-tab ${!compareMode ? "active" : ""}`}
+          disabled={!renderUrl}
+          title={!renderUrl ? "Render first" : undefined}
+          onClick={() => onTab("edit")}
+        >
+          Edit
+        </button>
+      </div>
       <div className="stage-caption">
         {compareMode && <span className="cap-design">DESIGN</span>}
         {renderUrl && (
