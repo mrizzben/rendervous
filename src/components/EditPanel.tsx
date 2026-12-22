@@ -36,21 +36,20 @@ type NumKey =
   | "sharpen"
   | "vignette";
 
-const SET = (id: NumKey, label: string, min: number, max: number) => ({
-  id,
-  label,
-  min,
-  max,
-});
-const SLIDERS = [
-  SET("straighten", "Straighten", -10, 10),
-  SET("exposure", "Exposure", -100, 100),
-  SET("contrast", "Contrast", -100, 100),
-  SET("temperature", "Temperature", -100, 100),
-  SET("saturation", "Saturation", -100, 100),
-  SET("sharpen", "Sharpen", 0, 100),
-  SET("vignette", "Vignette", 0, 100),
-] as const;
+const SLIDERS: Record<NumKey, { label: string; min: number; max: number }> = {
+  straighten: { label: "Straighten", min: -10, max: 10 },
+  exposure: { label: "Exposure", min: -100, max: 100 },
+  contrast: { label: "Contrast", min: -100, max: 100 },
+  temperature: { label: "White balance", min: -100, max: 100 },
+  saturation: { label: "Saturation", min: -100, max: 100 },
+  sharpen: { label: "Sharpen", min: 0, max: 100 },
+  vignette: { label: "Vignette", min: 0, max: 100 },
+};
+const SLIDER_GROUPS: { title: string; ids: NumKey[] }[] = [
+  { title: "Tone", ids: ["exposure", "contrast", "temperature", "saturation"] },
+  { title: "Detail", ids: ["sharpen", "vignette"] },
+  { title: "Framing", ids: ["straighten"] },
+];
 
 const ROTATE_DIRS = [
   { id: 270, Icon: RotateCcw, title: "Rotate 90° left" },
@@ -92,6 +91,10 @@ export default function EditPanel({
         <span className="dim">model-free · instant</span>
       </div>
 
+      <div className="dim ctl-note">
+        Applies to this render only — doesn't re-render.
+      </div>
+
       {disabled ? (
         <div className="dim">
           Render first — the Edit tools work on the rendered result.
@@ -102,47 +105,80 @@ export default function EditPanel({
         </div>
       )}
 
-      {/* geometry buttons */}
-      <div className="ctl">
-        <div className="ctl-label">Geometry</div>
-        <div className="chips">
-          {ROTATE_DIRS.map(({ id, Icon, title }) => (
-            <button
-              key={id}
-              type="button"
-              className="chip tool-icon"
-              disabled={off}
-              title={title}
-              aria-label={title}
-              onClick={() => {
-                const next = (ops.rotate + id) % 360;
-                const rot = (next === 90 ? 90 : next === 180 ? 180 : next === 270 ? 270 : 0) as 0 | 90 | 180 | 270;
-                onChange({ rotate: rot });
-              }}
-            >
-              <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`chip tool-with-label ${ops.flipH ? "active" : ""}`}
-            disabled={off}
-            onClick={() => onChange({ flipH: !ops.flipH })}
-          >
-            <FlipHorizontal2 size={14} strokeWidth={1.7} aria-hidden="true" />
-            <span>Flip H</span>
-          </button>
-          <button
-            type="button"
-            className={`chip tool-with-label ${ops.flipV ? "active" : ""}`}
-            disabled={off}
-            onClick={() => onChange({ flipV: !ops.flipV })}
-          >
-            <FlipVertical2 size={14} strokeWidth={1.7} aria-hidden="true" />
-            <span>Flip V</span>
-          </button>
+      {SLIDER_GROUPS.map((group) => (
+        <div className="edit-group" key={group.title}>
+          <span className="rail-title">{group.title}</span>
+          {group.ids.map((id) => {
+            const s = SLIDERS[id];
+            return (
+              <div className="ctl" key={id}>
+                <div className="ctl-label">
+                  {s.label}
+                  <span className="fid-val">{disp(id)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={s.min}
+                  max={s.max}
+                  value={ops[id]}
+                  disabled={off}
+                  onChange={(e) =>
+                    onChange({ [id]: Number(e.target.value) } as Partial<EditOps>)
+                  }
+                />
+              </div>
+            );
+          })}
+          {group.title === "Framing" && (
+            <div className="ctl">
+              <div className="ctl-label">Geometry</div>
+              <div className="chips">
+                {ROTATE_DIRS.map(({ id, Icon, title }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="chip tool-icon"
+                    disabled={off}
+                    title={title}
+                    aria-label={title}
+                    onClick={() => {
+                      const next = (ops.rotate + id) % 360;
+                      const rot = (next === 90
+                        ? 90
+                        : next === 180
+                          ? 180
+                          : next === 270
+                            ? 270
+                            : 0) as 0 | 90 | 180 | 270;
+                      onChange({ rotate: rot });
+                    }}
+                  >
+                    <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`chip tool-with-label ${ops.flipH ? "active" : ""}`}
+                  disabled={off}
+                  onClick={() => onChange({ flipH: !ops.flipH })}
+                >
+                  <FlipHorizontal2 size={14} strokeWidth={1.7} aria-hidden="true" />
+                  <span>Flip H</span>
+                </button>
+                <button
+                  type="button"
+                  className={`chip tool-with-label ${ops.flipV ? "active" : ""}`}
+                  disabled={off}
+                  onClick={() => onChange({ flipV: !ops.flipV })}
+                >
+                  <FlipVertical2 size={14} strokeWidth={1.7} aria-hidden="true" />
+                  <span>Flip V</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      ))}
 
       {/* model-flow tools: region edit via the engine */}
       <div className="ctl">
@@ -170,23 +206,6 @@ export default function EditPanel({
           </div>
         )}
       </div>
-
-      {SLIDERS.map((s) => (
-        <div className="ctl" key={s.id}>
-          <div className="ctl-label">
-            {s.label}
-            <span className="fid-val">{disp(s.id)}</span>
-          </div>
-          <input
-            type="range"
-            min={s.min}
-            max={s.max}
-            value={ops[s.id]}
-            disabled={off}
-            onChange={(e) => onChange({ [s.id]: Number(e.target.value) })}
-          />
-        </div>
-      ))}
 
       <div className="render-footer">
         <div className="edit-footer-row">
