@@ -171,14 +171,15 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 7px;
-  min-width: 0;
+  min-width: 80px;
   max-width: 240px;
+  flex: 0 1 200px;
 }
 .header-context-label {
   font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 1px;
-  color: #5f6672;
+  color: #8b94a2;
   flex: none;
 }
 .header-project {
@@ -202,6 +203,8 @@ textarea:focus {
   border-radius: 6px;
   padding: 4px 10px;
   min-height: 44px;
+  flex: 0 1 300px;
+  min-width: 200px;
 }
 .keybox:focus-within {
   border-color: #63e6be;
@@ -213,7 +216,7 @@ textarea:focus {
 }
 .keybox input {
   flex: 1;
-  min-width: 110px;
+  min-width: 60px;
   width: 150px;
   background: transparent;
   border: none;
@@ -229,12 +232,36 @@ textarea:focus {
   font-weight: 600;
   letter-spacing: 0.4px;
 }
+.keybox-btn {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  color: #9aa3b2;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.keybox-btn:hover {
+  color: #63e6be;
+}
+.keybox-status {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: #9aa3b2;
+  white-space: nowrap;
+}
+.keybox-status.warn {
+  color: #e8a14f;
+}
 
 /* engine select */
 .modelbox {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 0 1 480px;
+  min-width: 250px;
 }
 .modelbox-label {
   font-family: "JetBrains Mono", ui-monospace, monospace;
@@ -243,7 +270,8 @@ textarea:focus {
   color: #8b94a2;
 }
 .modelbox select {
-  min-width: 260px;
+  min-width: 0;
+  width: 100%;
   background: #0f1115;
   border: 1px solid #232830;
   border-radius: 6px;
@@ -741,7 +769,18 @@ textarea:focus {
   font-size: 12.5px;
   font-weight: 600;
 }
-.view-item[role="button"] {
+.view-select {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
   cursor: pointer;
 }
 .view-item.archived-design {
@@ -761,9 +800,16 @@ textarea:focus {
   transition: opacity 0.12s;
 }
 .view-item:hover .view-actions,
-.view-item:focus-within .view-actions {
+.view-item:focus-within .view-actions,
+.view-item.active .view-actions {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: none) {
+  .view-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .view-item.renaming .view-actions {
   display: none;

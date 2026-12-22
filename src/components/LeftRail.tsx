@@ -435,65 +435,73 @@ export default function LeftRail({
             className={`view-item ${d.id === designId ? "active" : ""} ${
               d.archived ? "archived-design" : ""
             } ${renamingDesignId === d.id ? "renaming" : ""}`}
-            role="button"
-            tabIndex={0}
-            aria-current={d.id === designId ? "true" : undefined}
-            onClick={() => onDesign(d.id)}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter" || e.key === " ") onDesign(d.id);
-            }}
           >
-            <div className="view-thumb">
-              {d.image_url ? (
-                <img src={d.image_url} alt={d.name} />
-              ) : (
-                <span className="noimg">—</span>
-              )}
-            </div>
-            <div className="view-info">
-              {renamingDesignId === d.id ? (
-                <input
-                  className="inp view-rename"
-                  value={designRenameValue}
-                  autoFocus
-                  aria-label="Rename design"
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setDesignRenameValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") {
-                      renameCancelled.current = true;
-                      setRenamingDesignId(null);
-                    }
-                  }}
-                  onBlur={commitDesignRename}
-                />
-              ) : (
-                <>
+            {renamingDesignId === d.id ? (
+              <div className="view-select">
+                <div className="view-thumb">
+                  {d.image_url ? (
+                    <img src={d.image_url} alt={d.name} />
+                  ) : (
+                    <span className="noimg">—</span>
+                  )}
+                </div>
+                <div className="view-info">
+                  <input
+                    className="inp view-rename"
+                    value={designRenameValue}
+                    autoFocus
+                    aria-label="Rename design"
+                    onChange={(e) => setDesignRenameValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") {
+                        renameCancelled.current = true;
+                        setRenamingDesignId(null);
+                      }
+                    }}
+                    onBlur={commitDesignRename}
+                  />
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="view-select"
+                aria-current={d.id === designId ? "true" : undefined}
+                aria-label={`${d.name} · ${revisions} revision${revisions === 1 ? "" : "s"}`}
+                onClick={() => onDesign(d.id)}
+                title={d.name}
+              >
+                <div className="view-thumb">
+                  {d.image_url ? (
+                    <img src={d.image_url} alt="" aria-hidden="true" />
+                  ) : (
+                    <span className="noimg">—</span>
+                  )}
+                </div>
+                <div className="view-info">
                   <strong title={d.name}>{d.name}</strong>
                   <small title={fmtDate(d.created_at)}>
                     {revisions} revision{revisions === 1 ? "" : "s"} ·{" "}
                     {fmtDay(d.created_at)}
                   </small>
-                </>
-              )}
-            </div>
+                </div>
+              </button>
+            )}
             <div className="view-actions">
               <button
                 type="button"
                 className="rail-mini icon-only"
                 aria-label="Rename this design"
                 title="Rename this design"
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   startDesignRename(d);
                 }}
               >
                 <PencilIcon size={13} />
               </button>
               <button
+                type="button"
                 className="rail-mini icon-only"
                 aria-label={
                   d.archived ? "Restore this design" : "Archive this design"
@@ -503,8 +511,7 @@ export default function LeftRail({
                     ? "Restore this design"
                     : "Archive this design (hidden, not deleted)"
                 }
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   onArchiveDesign(d.id, d.archived ? false : true);
                 }}
               >
@@ -515,11 +522,11 @@ export default function LeftRail({
                 )}
               </button>
               <button
+                type="button"
                 className="rail-mini icon-only danger"
                 aria-label="Delete this design and its revisions permanently"
                 title="Delete this design and its revisions permanently"
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   onDeleteDesign(d.id);
                 }}
               >
