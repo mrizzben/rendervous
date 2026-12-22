@@ -222,7 +222,8 @@ export default function VisualizePanel({
     .join(" · ");
 
   return (
-    <aside className="controls">
+    <aside className="controls vis-controls">
+      <div className="controls-scroll">
       <div className="ctl-head">
         <span className="rail-title">Visualize</span>
         <span className="dim">model · {engineName}</span>
@@ -385,6 +386,18 @@ export default function VisualizePanel({
         />
       </ConfigGroup>
 
+      <ConfigGroup
+        title="Additional direction"
+        summary={settings.custom_instruction?.trim() ? "set" : undefined}
+      >
+        <textarea
+          className="inp detail-inp"
+          placeholder="e.g. Make the facade exposed concrete · dark teak floor · overcast sky"
+          value={settings.custom_instruction ?? ""}
+          onChange={(e) => set({ custom_instruction: e.target.value })}
+        />
+      </ConfigGroup>
+
       {/* Saved presets: one click restores a stored model + config combo */}
       <div className="ctl">
         <div className="ctl-label">Presets</div>
@@ -427,7 +440,9 @@ export default function VisualizePanel({
         Reset all configs to default
       </button>
 
-      {/* Sticky footer: prompt + Render always visible, no scrolling */}
+      </div>
+
+      {/* Render stays pinned below the scrolling controls */}
       <div className="render-footer">
         <button
           className="btn-render"
