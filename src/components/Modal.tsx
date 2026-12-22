@@ -6,6 +6,7 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   ariaLabel?: string;
+  initialFocus?: "dialog" | "cancel";
 }
 
 const FOCUSABLE =
@@ -15,6 +16,7 @@ export default function Modal({
   onClose,
   children,
   ariaLabel = "Dialog",
+  initialFocus = "dialog",
 }: ModalProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -25,7 +27,14 @@ export default function Modal({
     const previous = document.activeElement as HTMLElement | null;
     const focusables = () =>
       Array.from(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-    (focusables()[0] ?? box)?.focus();
+    if (initialFocus === "cancel") {
+      const cancel = box?.querySelector<HTMLElement>(
+        ".btn-edit-cancel, .btn-confirm-cancel",
+      );
+      (cancel ?? box)?.focus();
+    } else {
+      box?.focus();
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -62,6 +71,7 @@ export default function Modal({
   return (
     <div
       className="modal-overlay"
+      role="presentation"
       onMouseDown={(e) => {
         if (e.button === 0) onClose();
       }}

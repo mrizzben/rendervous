@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInfo } from "../api";
-import { fmtPrice, modelName, saveKey, storedKey } from "../api";
+import { renderCostLabel, modelName, saveKey, storedKey } from "../api";
 
 const brandLogo = new URL(
   "../../assets/rendervous_logo.png",
@@ -163,7 +163,7 @@ export default function Header({
           )}
           {sortedModels.map((m) => (
             <option key={m.id} value={m.id}>
-              {modelName(m)} — {fmtPrice(m.price_usd, m.price_unit)}
+              {modelName(m)} — {renderCostLabel(m)}
               {m.recommended ? " ★ Recommended" : ""}
             </option>
           ))}

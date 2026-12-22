@@ -139,6 +139,10 @@ export default function CanvasStage({
   useEffect(() => {
     setSel(null);
   }, [shapeTool]);
+  // focus the instruction field once a selection produces the form
+  useEffect(() => {
+    if (sel) instrRef.current?.focus();
+  }, [sel]);
 
   // stage preview: redraw the rendered result with current edit ops (live)
   useEffect(() => {
@@ -434,11 +438,6 @@ export default function CanvasStage({
       })()
     : null;
 
-  // focus the instruction field once a selection produces the form
-  useEffect(() => {
-    if (editForm) instrRef.current?.focus();
-  }, [editForm]);
-
   return (
     <main className="stage">
       {compareMode || !renderUrl ? (
@@ -487,6 +486,22 @@ export default function CanvasStage({
                 alt={renderLabel ?? "render"}
               />
               <div className="stage-divider" />
+              {compareMode && (
+                <>
+                  <span
+                    className="stage-half-label half-design"
+                    title={`Design reference: ${referenceName ?? "design"}`}
+                  >
+                    DESIGN
+                  </span>
+                  <span
+                    className="stage-half-label half-render"
+                    title={renderLabel ?? "render"}
+                  >
+                    RENDER · {renderLabel?.split(" · ")[0] ?? ""}
+                  </span>
+                </>
+              )}
             </>
           )}
         </div>
@@ -614,7 +629,8 @@ export default function CanvasStage({
                   onChange={(e) => setInstruction(e.target.value)}
                 />
                 <div className="dim edit-form-note">
-                  Uses the render engine on the selected area only.
+                  Paid AI retouch · uses the render engine on the selected
+                  area only.
                 </div>
                 <div className="edit-form-row">
                   <button
@@ -645,7 +661,6 @@ export default function CanvasStage({
       )}
       <div className="stage-topbar">
         <div className="stage-bar-left">
-          {compareMode && <span className="cap-design">DESIGN</span>}
           <div className="stage-tabs" role="tablist" aria-label="Stage view">
             <button
               type="button"
@@ -705,7 +720,7 @@ export default function CanvasStage({
       )}
       {compareMode && renderUrl && (
         <div className="stage-hint">
-          <GripIcon size={11} /> drag to compare design vs render
+          <GripIcon size={11} /> drag or ←/→ to compare design vs render
         </div>
       )}
     </main>

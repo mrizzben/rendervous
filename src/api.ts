@@ -542,20 +542,90 @@ export function modelName(m: { id: string; name?: string | null }): string {
   return name || shortModel(m.id);
 }
 
-/** Per-render price only when the model is billed per image; otherwise the
- *  listed unit verbatim (never invent a per-render amount). */
-export function renderCostLabel(m: ModelInfo | null): string {
-  if (!m || m.price_usd == null) return "Cost not listed";
-  if (m.price_unit === "image") {
-    return `$${trimUsd(Number(m.price_usd))} per render`;
+/** Per-render estimate for token/megapixel models, using an explicit typical
+ *  output band and keeping the listed rate as secondary detail. */
+export function renderPriceEstimate(m: ModelInfo | null): {
+  primary: string;
+  detail: string;
+} {
+  if (!m || m.price_usd == null) {
+    return {
+      primary: "Cost not listed",
+      detail: "Check the provider's model page for current pricing.",
+    };
   }
-  return fmtPrice(m.price_usd, m.price_unit);
+  const rate = Number(m.price_usd);
+  if (m.price_unit === "image") {
+    return {
+      primary: `$${trimUsd(rate)} per render`,
+      detail: "Billed per generated image.",
+    };
+  }
+  if (m.price_unit === "token") {
+    const lo = rate * 1000;
+    const hi = rate * 3000;
+    const loS = trimUsd(lo);
+    const hiS = trimUsd(hi);
+    return {
+      primary:
+        loS === hiS
+          ? `Estimated $${loS} per render`
+          : `Estimated $${loS}–$${hiS} per render`,
+      detail: `Assumes 1K–3K output tokens · ${fmtPrice(m.price_usd, "token")}`,
+    };
+  }
+  if (m.price_unit === "megapixel") {
+    const lo = rate * 1;
+    const hi = rate * 2;
+    const loS = trimUsd(lo);
+    const hiS = trimUsd(hi);
+    return {
+      primary:
+        loS === hiS
+          ? `Estimated $${loS} per render`
+          : `Estimated $${loS}–$${hiS} per render`,
+      detail: `Assumes 1–2 MP output · ${fmtPrice(m.price_usd, "megapixel")}`,
+    };
+  }
+  return {
+    primary: fmtPrice(m.price_usd, m.price_unit),
+    detail: "Listed price from the OpenRouter model catalog.",
+  };
+}
+
+/** Compact per-render label for header/footer summaries. */
+export function renderCostLabel(m: ModelInfo | null): string {
+  return renderPriceEstimate(m).primary;
 }
 
 export function shortModel(id: string): string {
   // "google/gemini-2.5-flash-image" -> "gemini-2.5-flash-image"
   const slash = id.lastIndexOf("/");
   return slash >= 0 ? id.slice(slash + 1) : id;
+}
+
+/** Readable label for imported screenshot designs; full names stay in title. */
+export function designDisplayName(name: string): string {
+  const m = name
+    .trim()
+    .match(
+      /^Screenshot\s+(\d{4})-(\d{2})-(\d{2})\s+at\s+(\d{2})[.:](\d{2})[.:](\d{2})(?:\.\w+)?$/i,
+    );
+  if (!m) return name;
+  return `Screenshot ${m[3]}/${m[2]} ${m[4]}:${m[5]}`;
+}
+
+/** Default name for a newly imported design: strips extensions and turns raw
+ *  "Screenshot …" filenames into labels whose distinguishing time fits. */
+export function defaultDesignName(
+  fileName: string,
+  isFirst: boolean,
+  index: number,
+): string {
+  if (isFirst) return "Reference";
+  const clean = fileName.replace(/\.[^.]+$/, "").trim();
+  const display = designDisplayName(clean);
+  return display !== clean ? display : clean || `Design ${index}`;
 }
 
 export interface ErrorInfo {

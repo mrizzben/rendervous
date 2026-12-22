@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Design, ProjectSummary } from "../api";
-import { ACCEPTED_TYPES, fmtDate, fmtDay } from "../api";
+import { ACCEPTED_TYPES, designDisplayName, fmtDate, fmtDay } from "../api";
 import {
   ArchiveIcon,
   ChevronDownIcon,
@@ -12,6 +12,8 @@ import {
 } from "../icons";
 
 interface LeftRailProps {
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
   projects: ProjectSummary[];
   projectId: number | null;
   designs: Design[];
@@ -33,6 +35,8 @@ interface LeftRailProps {
 }
 
 export default function LeftRail({
+  collapsed,
+  onToggleCollapsed,
   projects,
   projectId,
   designs,
@@ -64,8 +68,12 @@ export default function LeftRail({
   const renameCancelled = useRef(false);
   const [projOpen, setProjOpen] = useState(false);
   const [projQuery, setProjQuery] = useState("");
+  const [projActive, setProjActive] = useState(0);
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const projMenuRef = useRef<HTMLDivElement>(null);
+  const projSearchRef = useRef<HTMLInputElement>(null);
+  const renameProjRef = useRef<HTMLInputElement>(null);
+  const designRenameRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -73,6 +81,8 @@ export default function LeftRail({
 
   useEffect(() => {
     if (!menuOpen) return;
+    const menuRoot = menuRef.current?.querySelector(".proj-actions-menu");
+    menuRoot?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const closeOnOutside = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
     };
@@ -86,6 +96,28 @@ export default function LeftRail({
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [menuOpen]);
+
+  useEffect(() => {
+    setProjActive(0);
+  }, [projOpen, projQuery, showArchivedProjects]);
+
+  useEffect(() => {
+    if (projOpen) projSearchRef.current?.focus();
+  }, [projOpen]);
+
+  useEffect(() => {
+    if (renaming) {
+      renameProjRef.current?.focus();
+      renameProjRef.current?.select();
+    }
+  }, [renaming]);
+
+  useEffect(() => {
+    if (renamingDesignId != null) {
+      designRenameRef.current?.focus();
+      designRenameRef.current?.select();
+    }
+  }, [renamingDesignId]);
 
   useEffect(() => {
     if (!projOpen) return;
@@ -142,6 +174,13 @@ export default function LeftRail({
     });
   }, [projects, projectLabel, projQuery, showArchivedProjects]);
 
+  useEffect(() => {
+    if (!projOpen) return;
+    const list = projMenuRef.current?.querySelector(".proj-list");
+    const option = list?.querySelectorAll<HTMLElement>(".proj-item")[projActive];
+    option?.scrollIntoView({ block: "nearest" });
+  }, [projActive, projOpen, visibleProjects.length]);
+
   const hasArchivedProjects = projects.some((p) => p.archived);
   const activeProjectLabel = activeProject
     ? projectLabel.get(activeProject.id) ?? activeProject.name
@@ -176,11 +215,57 @@ export default function LeftRail({
     ? designs
     : designs.filter((d) => !d.archived);
   const hasArchived = designs.some((d) => d.archived);
+  const activeProjIndex = Math.min(
+    projActive,
+    Math.max(0, visibleProjects.length - 1),
+  );
+  const activeOption = visibleProjects[activeProjIndex];
+  const activeOptionId = activeOption
+    ? `proj-opt-${activeOption.id}`
+    : undefined;
+  const pickProject = (id: number) => {
+    onProject(id);
+    setProjOpen(false);
+    setProjQuery("");
+  };
+  let importTitle = "Import a 3D viewport render / clay model image";
+  if (uploading) importTitle = "Importing your design…";
+  else if (projectId == null) importTitle = "Create a project first";
+  let emptyMessage = "No designs in this project yet.";
+  if (projectId == null) emptyMessage = "No project selected yet.";
+  else if (hasArchived) emptyMessage = "No active designs — show archived to restore.";
+
+  if (collapsed) {
+    return (
+      <aside className="rail rail-collapsed">
+        <button
+          type="button"
+          className="rail-reopen"
+          aria-label="Show project rail"
+          title="Show project rail"
+          onClick={onToggleCollapsed}
+        >
+          ›
+        </button>
+      </aside>
+    );
+  }
 
   return (
     <aside className="rail">
       <div className="rail-head">
-        <div className="rail-title">Project</div>
+        <div className="rail-topline">
+          <div className="rail-title">Project</div>
+          <button
+            type="button"
+            className="rail-collapse-btn"
+            aria-label="Collapse project rail"
+            title="Collapse project rail"
+            onClick={onToggleCollapsed}
+          >
+            ‹
+          </button>
+        </div>
         <div className="project-row">
           <div className="proj-menu-wrap" ref={projMenuRef}>
             <button
@@ -205,16 +290,52 @@ export default function LeftRail({
               <ChevronDownIcon size={14} className="proj-caret" />
             </button>
             {projOpen && (
-              <div className="proj-menu" role="listbox" aria-label="Select project">
+              <div className="proj-menu" role="presentation">
                 <input
+                  ref={projSearchRef}
                   className="inp proj-search"
                   placeholder="Search projects…"
                   aria-label="Search projects"
+                  role="combobox"
+                  aria-expanded={projOpen}
+                  aria-controls="proj-listbox"
+                  aria-autocomplete="list"
+                  aria-activedescendant={activeOptionId}
+                  autoComplete="off"
                   value={projQuery}
-                  autoFocus
+                  onKeyDown={(e) => {
+                    const n = visibleProjects.length;
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setProjActive((i) => (n ? Math.min(n - 1, i + 1) : 0));
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setProjActive((i) => Math.max(0, i - 1));
+                    } else if (e.key === "Home") {
+                      e.preventDefault();
+                      setProjActive(0);
+                    } else if (e.key === "End") {
+                      e.preventDefault();
+                      setProjActive(Math.max(0, n - 1));
+                    } else if (e.key === "Enter") {
+                      const p = visibleProjects[activeProjIndex];
+                      if (p) {
+                        e.preventDefault();
+                        pickProject(p.id);
+                      }
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setProjOpen(false);
+                    }
+                  }}
                   onChange={(e) => setProjQuery(e.target.value)}
                 />
-                <div className="proj-list">
+                <div
+                  className="proj-list"
+                  id="proj-listbox"
+                  role="listbox"
+                  aria-label="Projects"
+                >
                   {visibleProjects.length === 0 && (
                     <div className="proj-none">
                       {projects.length === 0
@@ -222,22 +343,22 @@ export default function LeftRail({
                         : "No projects match."}
                     </div>
                   )}
-                  {visibleProjects.map((p) => {
+                  {visibleProjects.map((p, idx) => {
                     const label = projectLabel.get(p.id) ?? p.name;
                     const renders = p.render_count ?? p.visualization_count;
                     return (
                       <button
                         key={p.id}
+                        id={`proj-opt-${p.id}`}
                         type="button"
                         role="option"
+                        tabIndex={-1}
                         aria-selected={p.id === projectId}
                         className={`proj-item ${
                           p.id === projectId ? "active" : ""
-                        }`}
-                        onClick={() => {
-                          onProject(p.id);
-                          setProjOpen(false);
-                        }}
+                        } ${idx === activeProjIndex ? "highlighted" : ""}`}
+                        onMouseEnter={() => setProjActive(idx)}
+                        onClick={() => pickProject(p.id)}
                       >
                         <span className="proj-item-name">
                           <span className="proj-item-title" title={p.name}>
@@ -288,7 +409,37 @@ export default function LeftRail({
                 <DotsIcon size={15} />
               </button>
               {menuOpen && (
-                <div className="proj-menu proj-actions-menu" role="menu">
+                <div
+                  className="proj-menu proj-actions-menu"
+                  role="menu"
+                  aria-label="Project actions"
+                  onKeyDown={(e) => {
+                    const items = Array.from(
+                      e.currentTarget.querySelectorAll<HTMLElement>(
+                        '[role="menuitem"]',
+                      ),
+                    );
+                    const idx = items.indexOf(
+                      document.activeElement as HTMLElement,
+                    );
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      items[(idx + 1) % items.length]?.focus();
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      items[(idx - 1 + items.length) % items.length]?.focus();
+                    } else if (e.key === "Home") {
+                      e.preventDefault();
+                      items[0]?.focus();
+                    } else if (e.key === "End") {
+                      e.preventDefault();
+                      items[items.length - 1]?.focus();
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setMenuOpen(false);
+                    }
+                  }}
+                >
                   <button
                     type="button"
                     role="menuitem"
@@ -341,9 +492,9 @@ export default function LeftRail({
         </div>
         {renaming ? (
           <input
+            ref={renameProjRef}
             className="inp new-proj"
             value={renameValue}
-            autoFocus
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") commitRename();
@@ -366,6 +517,7 @@ export default function LeftRail({
               }}
             />
             <button
+              type="button"
               className="btn new-proj-add"
               disabled={!newName.trim()}
               title="Create project"
@@ -383,16 +535,11 @@ export default function LeftRail({
       </div>
 
       <button
+        type="button"
         className="btn-import"
         disabled={projectId == null || uploading}
         onClick={() => fileRef.current?.click()}
-        title={
-          uploading
-            ? "Importing your design…"
-            : projectId == null
-              ? "Create a project first"
-              : "Import a 3D viewport render / clay model image"
-        }
+        title={importTitle}
       >
         {uploading ? (
           <>
@@ -415,19 +562,14 @@ export default function LeftRail({
 
       <div className="rail-list" ref={listRef}>
         {shownDesigns.length === 0 && (
-          <div className="rail-empty">
-            {projectId == null
-              ? "No project selected yet."
-              : hasArchived
-                ? "No active designs — show archived to restore."
-                : "No designs in this project yet."}
-          </div>
+          <div className="rail-empty">{emptyMessage}</div>
         )}
         {shownDesigns.map((d) => {
           const revisions = d.visualizations.reduce(
             (sum, v) => sum + v.revisions.length,
             0,
           );
+          const displayName = designDisplayName(d.name);
           return (
           <div
             key={d.id}
@@ -447,9 +589,9 @@ export default function LeftRail({
                 </div>
                 <div className="view-info">
                   <input
+                    ref={designRenameRef}
                     className="inp view-rename"
                     value={designRenameValue}
-                    autoFocus
                     aria-label="Rename design"
                     onChange={(e) => setDesignRenameValue(e.target.value)}
                     onKeyDown={(e) => {
@@ -468,7 +610,7 @@ export default function LeftRail({
                 type="button"
                 className="view-select"
                 aria-current={d.id === designId ? "true" : undefined}
-                aria-label={`${d.name} · ${revisions} revision${revisions === 1 ? "" : "s"}`}
+                aria-label={`${displayName} · ${revisions} revision${revisions === 1 ? "" : "s"}`}
                 onClick={() => onDesign(d.id)}
                 title={d.name}
               >
@@ -480,7 +622,7 @@ export default function LeftRail({
                   )}
                 </div>
                 <div className="view-info">
-                  <strong title={d.name}>{d.name}</strong>
+                  <strong title={d.name}>{displayName}</strong>
                   <small title={fmtDate(d.created_at)}>
                     {revisions} revision{revisions === 1 ? "" : "s"} ·{" "}
                     {fmtDay(d.created_at)}

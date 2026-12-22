@@ -7,13 +7,23 @@ interface CompareProps {
   a: Revision;
   b: Revision;
   currentId: number | null;
+  currentLabel: string | null;
+  onMakeCurrent: (id: number) => void;
 }
 
-export default function CompareView({ a, b, currentId }: CompareProps) {
+export default function CompareView({
+  a,
+  b,
+  currentId,
+  currentLabel,
+  onMakeCurrent,
+}: CompareProps) {
   const { ref, set, pct, setPercent } = useSplit<HTMLDivElement>();
-  let currentLabel = "none";
-  if (a.id === currentId) currentLabel = a.label;
-  else if (b.id === currentId) currentLabel = b.label;
+  let currentText = "none";
+  if (a.id === currentId) currentText = a.label;
+  else if (b.id === currentId) currentText = b.label;
+  else if (currentId != null && currentLabel)
+    currentText = `${currentLabel} (not in comparison)`;
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "ArrowLeft") {
       e.preventDefault();
@@ -31,7 +41,7 @@ export default function CompareView({ a, b, currentId }: CompareProps) {
           <strong>{a.label}</strong> vs <strong>{b.label}</strong>
         </span>
         <span className="dim">
-          current: <strong>{currentLabel}</strong>
+          current: <strong>{currentText}</strong>
         </span>
       </div>
       <div
@@ -58,17 +68,44 @@ export default function CompareView({ a, b, currentId }: CompareProps) {
         <div className="divider" />
       </div>
       <div className="dim mt">
-        Drag the slider or use ←/→ to compare · close this view and click a
-        revision in the strip to make it current
+        Drag the slider or use ←/→ to compare.
       </div>
-      <div className="mt" style={{ display: "flex", gap: 10 }}>
-        <div style={{ flex: 1 }}>
-          <strong>{a.label}</strong>
-          <div className="dim">{fmtDate(a.created_at)}</div>
+      <div className="compare-sides mt">
+        <div className="compare-side">
+          <div>
+            <strong>{a.label}</strong>
+            <div className="dim">{fmtDate(a.created_at)}</div>
+          </div>
+          {a.id === currentId ? (
+            <span className="cmp-current-badge">current</span>
+          ) : (
+            <button
+              type="button"
+              className="btn-edit-cancel compare-make-current"
+              aria-label={`Make ${a.label} current`}
+              onClick={() => onMakeCurrent(a.id)}
+            >
+              Make current
+            </button>
+          )}
         </div>
-        <div style={{ flex: 1, textAlign: "right" }}>
-          <strong>{b.label}</strong>
-          <div className="dim">{fmtDate(b.created_at)}</div>
+        <div className="compare-side compare-side-right">
+          <div>
+            <strong>{b.label}</strong>
+            <div className="dim">{fmtDate(b.created_at)}</div>
+          </div>
+          {b.id === currentId ? (
+            <span className="cmp-current-badge">current</span>
+          ) : (
+            <button
+              type="button"
+              className="btn-edit-cancel compare-make-current"
+              aria-label={`Make ${b.label} current`}
+              onClick={() => onMakeCurrent(b.id)}
+            >
+              Make current
+            </button>
+          )}
         </div>
       </div>
     </div>

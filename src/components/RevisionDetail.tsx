@@ -99,7 +99,7 @@ export default function RevisionDetail({
   const prompt = instruction || revision.prompt;
 
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={onClose} ariaLabel={`Revision ${revision.label} details`}>
       <div className="rev-detail">
         <div className="rev-head">
           <div className="rev-title-row">

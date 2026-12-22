@@ -37,7 +37,8 @@ import {
   saveEdit,
   uploadDesign,
   modelName,
-  renderCostLabel,
+  renderPriceEstimate,
+  defaultDesignName,
 } from "./api";
 import CanvasStage from "./components/CanvasStage";
 import CompareView from "./components/CompareView";
@@ -86,6 +87,10 @@ interface ConfirmRequest {
   onConfirm: () => Promise<void> | void;
 }
 
+type PaidConfirm =
+  | { kind: "render"; parentId?: number; parentLabel?: string }
+  | { kind: "retouch"; edit: EditSpec };
+
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
@@ -119,15 +124,17 @@ export default function App() {
     const n = raw ? Number(raw) : NaN;
     return Number.isFinite(n) && n > 0 ? n : null;
   });
-  const [confirmPaid, setConfirmPaid] = useState<{
-    parentId?: number;
-    parentLabel?: string;
-  } | null>(null);
+  const [confirmPaid, setConfirmPaid] = useState<PaidConfirm | null>(null);
   const [skipPaidConfirm, setSkipPaidConfirm] = useState(
     () => localStorage.getItem(PAID_CONFIRM_KEY) === "skip",
   );
+  const [pendingSkipPaid, setPendingSkipPaid] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [deleting, setDeleting] = useState<Set<number>>(new Set());
   const [compareIds, setCompareIds] = useState<number[]>([]);
+  const [comparePick, setComparePick] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [designRatio, setDesignRatio] = useState<AspectRatio | "auto" | null>(
     null,
   );
@@ -151,6 +158,7 @@ export default function App() {
     () => models.find((m) => m.id === modelId) ?? null,
     [models, modelId],
   );
+  const paidEstimate = renderPriceEstimate(model);
 
   const activeProject =
     projects.find((p) => p.id === projectId) ?? null;
@@ -203,6 +211,7 @@ export default function App() {
 
   useEffect(() => {
     setCompareIds([]);
+    setComparePick(false);
   }, [designId, projectId, designRatio]);
 
   // Per-design settings: a saved draft wins, then the visualization's own
@@ -324,9 +333,9 @@ export default function App() {
     setUploading(true);
     try {
       const isFirst = designs.length === 0;
-      const fileName = file.name.replace(/\.[^.]+$/, "").trim() || "Reference";
+      const fileName = defaultDesignName(file.name, isFirst, designs.length + 1);
       const [d, dims] = await Promise.all([
-        uploadDesign(projectId, isFirst ? "Reference" : fileName, file),
+        uploadDesign(projectId, fileName, file),
         measureImage(file).catch(() => null),
       ]);
       setDesignRatio(dims?.ratio ?? null);
@@ -338,7 +347,7 @@ export default function App() {
       await reload();
       setDesignId(d.id);
       setAddedDesignId(d.id);
-      setUploadNotice(`Added "${isFirst ? "Reference" : fileName}"`);
+      setUploadNotice(`Added "${fileName}"`);
     } catch (e) {
       fail(e);
     } finally {
@@ -361,11 +370,13 @@ export default function App() {
     // Branch always confirms its paid consequence; a plain render only asks
     // until the user ticks "don't ask again".
     if (parentOverride !== undefined || !skipPaidConfirm) {
+      setPendingSkipPaid(false);
       const parent =
         parentOverride === undefined
           ? null
           : revisions.find((r) => r.id === parentOverride) ?? null;
       setConfirmPaid({
+        kind: "render",
         parentId: parentOverride,
         parentLabel:
           parentOverride === undefined
@@ -452,6 +463,22 @@ export default function App() {
     if (!cancelRef.current) return;
     setCancelling(true);
     cancelRef.current.abort();
+  };
+
+  // AI retouch always asks before spending: it uses the paid render engine.
+  const requestRegionEdit = (edit: EditSpec) => {
+    if (busy) return;
+    if (!model) {
+      setBanner({
+        text: "No render engine selected — pick one in the header.",
+      });
+      return;
+    }
+    if (!activeDesign || !activeViz || !currentRev?.image_url) {
+      setBanner({ text: "Render a design first." });
+      return;
+    }
+    setConfirmPaid({ kind: "retouch", edit });
   };
 
   // Edit tab: region edit of the current render → new minor revision
@@ -691,6 +718,16 @@ export default function App() {
     });
   };
 
+  const toggleComparePick = () => {
+    setCompareIds([]);
+    setComparePick((on) => !on);
+  };
+
+  const closeCompare = () => {
+    setCompareIds([]);
+    setComparePick(false);
+  };
+
   const pair = (): [Revision, Revision] | null => {
     if (compareIds.length !== 2) return null;
     const a = revisions.find((r) => r.id === compareIds[0]);
@@ -769,7 +806,9 @@ export default function App() {
     undo: undoEdit,
     tab: stageTab,
     hasRender: Boolean(currentRev?.image_url),
-    modalOpen: Boolean(confirmPaid || compare || confirmRequest),
+    modalOpen: Boolean(
+      confirmPaid || compare || confirmRequest || detailModalOpen,
+    ),
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -891,6 +930,8 @@ export default function App() {
 
       <div className="studio-body">
         <LeftRail
+          collapsed={railCollapsed}
+          onToggleCollapsed={() => setRailCollapsed((v) => !v)}
           projects={projects}
           projectId={projectId}
           designs={designs}
@@ -933,7 +974,7 @@ export default function App() {
             showOriginal={showOriginal}
             regionTool={regionTool}
             shapeTool={shapeTool}
-            onEditApply={runEdit}
+            onEditApply={requestRegionEdit}
             onUpload={handleUpload}
             uploadError={uploadError}
             uploading={uploading}
@@ -946,11 +987,14 @@ export default function App() {
             revisions={revisions}
             currentId={currentId}
             compare={compareIds}
+            comparePick={comparePick}
             deleting={deleting}
             vizSettings={activeViz?.settings ?? null}
             onSetCurrent={handleSetCurrent}
             onBranch={(id) => requestRender(id)}
             onCompare={toggleCompare}
+            onToggleComparePick={toggleComparePick}
+            onDetailOpenChange={setDetailModalOpen}
             onDelete={handleDelete}
             onReuseSettings={(s) =>
               setSettings({ ...DEFAULT_SETTINGS, ...s })
@@ -958,7 +1002,24 @@ export default function App() {
           />
         </div>
 
-        <div className={editTab ? "pane-hidden" : "right-pane"}>
+        <div
+          className={
+            editTab
+              ? "pane-hidden"
+              : `right-pane ${rightCollapsed ? "pane-collapsed" : ""}`
+          }
+        >
+          {rightCollapsed ? (
+            <button
+              type="button"
+              className="pane-reopen"
+              aria-label="Show controls"
+              title="Show controls"
+              onClick={() => setRightCollapsed(false)}
+            >
+              ‹
+            </button>
+          ) : (
           <VisualizePanel
             key={designId ?? "none"}
             settings={settings}
@@ -966,7 +1027,8 @@ export default function App() {
             busy={busy}
             disabled={!activeDesign}
             engineName={model ? modelName(model) : "…"}
-            engineCost={renderCostLabel(model)}
+            engineCost={paidEstimate.primary}
+            engineCostDetail={paidEstimate.detail}
             onRender={() => requestRender()}
             elapsed={elapsed}
             busyStage={jobStage}
@@ -983,9 +1045,33 @@ export default function App() {
             onSavePreset={handleSavePreset}
             onApplyPreset={handleApplyPreset}
             onDeletePreset={handleDeletePreset}
+            onCollapse={() => setRightCollapsed(true)}
+            showConfirmRestore={skipPaidConfirm}
+            onEnableConfirmPaid={() => {
+              localStorage.removeItem(PAID_CONFIRM_KEY);
+              setSkipPaidConfirm(false);
+            }}
           />
+          )}
         </div>
-        <div className={editTab ? "right-pane" : "pane-hidden"}>
+        <div
+          className={
+            editTab
+              ? `right-pane ${rightCollapsed ? "pane-collapsed" : ""}`
+              : "pane-hidden"
+          }
+        >
+          {rightCollapsed ? (
+            <button
+              type="button"
+              className="pane-reopen"
+              aria-label="Show controls"
+              title="Show controls"
+              onClick={() => setRightCollapsed(false)}
+            >
+              ‹
+            </button>
+          ) : (
           <EditPanel
             ops={editOps}
             showOriginal={showOriginal}
@@ -998,89 +1084,113 @@ export default function App() {
             onHoldOriginal={setShowOriginal}
             onShapeTool={setRegionShapeTool}
             onApply={handleApplyEdit}
+            engineName={model ? modelName(model) : "No engine selected"}
+            engineCost={paidEstimate.primary}
+            onCollapse={() => setRightCollapsed(true)}
           />
+          )}
         </div>
       </div>
 
-      {confirmPaid && (
-        <Modal
-          onClose={() => setConfirmPaid(null)}
-          ariaLabel={
-            confirmPaid.parentLabel
-              ? `New render from ${confirmPaid.parentLabel} · paid`
-              : "Start paid render?"
-          }
-        >
-          <div className="confirm-box">
-            <div className="confirm-title">
-              {confirmPaid.parentLabel
-                ? `New render from ${confirmPaid.parentLabel} · paid`
-                : "Start paid render?"}
-            </div>
-            <div className="confirm-line">
-              <span>Engine</span>
-              <strong>{model ? modelName(model) : "No engine selected"}</strong>
-            </div>
-            <div className="confirm-line">
-              <span>Cost</span>
-              <strong>{renderCostLabel(model)}</strong>
-            </div>
-            {!confirmPaid.parentLabel && (
-              <label className="confirm-check">
-                <input
-                  type="checkbox"
-                  checked={skipPaidConfirm}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setSkipPaidConfirm(checked);
-                    if (checked) localStorage.setItem(PAID_CONFIRM_KEY, "skip");
-                    else localStorage.removeItem(PAID_CONFIRM_KEY);
+      {confirmPaid && (() => {
+        const isRetouch = confirmPaid.kind === "retouch";
+        const parentLabel =
+          confirmPaid.kind === "render" ? confirmPaid.parentLabel : undefined;
+        let title = "Start paid render?";
+        let confirmLabel = "Render";
+        if (isRetouch) {
+          title = "Start paid AI retouch?";
+          confirmLabel = "Retouch selection";
+        } else if (parentLabel) {
+          title = `New render from ${parentLabel} · paid`;
+          confirmLabel = `Render from ${parentLabel}`;
+        }
+        return (
+          <Modal
+            onClose={() => {
+              setConfirmPaid(null);
+              setPendingSkipPaid(false);
+            }}
+            ariaLabel={title}
+            initialFocus="cancel"
+          >
+            <div className="confirm-box">
+              <div className="confirm-title">{title}</div>
+              <div className="confirm-line">
+                <span>Engine</span>
+                <strong>{model ? modelName(model) : "No engine selected"}</strong>
+              </div>
+              {isRetouch && (
+                <div className="confirm-line">
+                  <span>Action</span>
+                  <strong>AI region retouch · selected area only</strong>
+                </div>
+              )}
+              <div className="confirm-line">
+                <span>Cost</span>
+                <strong>{paidEstimate.primary}</strong>
+              </div>
+              <div className="confirm-detail dim">{paidEstimate.detail}</div>
+              {confirmPaid.kind === "render" && !parentLabel && (
+                <label className="confirm-check">
+                  <input
+                    type="checkbox"
+                    checked={pendingSkipPaid}
+                    onChange={(e) => setPendingSkipPaid(e.target.checked)}
+                  />
+                  Don't ask again for full renders
+                </label>
+              )}
+              <div className="confirm-actions">
+                <button
+                  type="button"
+                  className="btn-confirm-cancel"
+                  onClick={() => {
+                    setConfirmPaid(null);
+                    setPendingSkipPaid(false);
                   }}
-                />
-                Don't ask again for paid renders
-              </label>
-            )}
-            <div className="confirm-actions">
-              <button
-                type="button"
-                className="btn-confirm-cancel"
-                onClick={() => setConfirmPaid(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn-confirm-go"
-                onClick={() => {
-                  const parentId = confirmPaid.parentId;
-                  setConfirmPaid(null);
-                  void runRender(parentId);
-                }}
-              >
-                {confirmPaid.parentLabel
-                  ? `Render from ${confirmPaid.parentLabel}`
-                  : "Render"}
-              </button>
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-confirm-go"
+                  onClick={() => {
+                    const pending = confirmPaid;
+                    if (
+                      pending.kind === "render" &&
+                      !pending.parentLabel &&
+                      pendingSkipPaid
+                    ) {
+                      localStorage.setItem(PAID_CONFIRM_KEY, "skip");
+                      setSkipPaidConfirm(true);
+                    }
+                    setConfirmPaid(null);
+                    setPendingSkipPaid(false);
+                    if (pending.kind === "retouch") void runEdit(pending.edit);
+                    else void runRender(pending.parentId);
+                  }}
+                >
+                  {confirmLabel}
+                </button>
+              </div>
             </div>
-          </div>
-        </Modal>
-      )}
+          </Modal>
+        );
+      })()}
 
       {compare && (
         <Modal
-          onClose={() => setCompareIds([])}
+          onClose={closeCompare}
           ariaLabel={`Compare ${compare[0].label} and ${compare[1].label}`}
         >
-          <div className="cmp-head">
-            <span>
-              {compare[0].label} vs {compare[1].label}
-            </span>
-            <span className="dim">
-              current:{" "}
-              {compare.find((c) => c.id === currentId)?.label ?? "none"}
-            </span>
-          </div>
-          <CompareView a={compare[0]} b={compare[1]} currentId={currentId} />
+          <CompareView
+            a={compare[0]}
+            b={compare[1]}
+            currentId={currentId}
+            currentLabel={currentRev?.label ?? null}
+            onMakeCurrent={(id) => void handleSetCurrent(id)}
+          />
         </Modal>
       )}
 
@@ -1089,6 +1199,8 @@ export default function App() {
           onClose={() => {
             if (!confirmBusy) setConfirmRequest(null);
           }}
+          ariaLabel={confirmRequest.title}
+          initialFocus="cancel"
         >
           <div className="confirm-dialog">
             <h3>{confirmRequest.title}</h3>

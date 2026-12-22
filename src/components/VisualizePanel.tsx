@@ -33,6 +33,7 @@ interface VisualizePanelProps {
   disabled: boolean;
   engineName: string;
   engineCost: string;
+  engineCostDetail: string;
   onRender: () => void;
   elapsed: number;
   busyStage: string;
@@ -45,6 +46,9 @@ interface VisualizePanelProps {
   onSavePreset: (name: string) => void;
   onApplyPreset: (p: Preset) => void;
   onDeletePreset: (name: string) => void;
+  onCollapse: () => void;
+  showConfirmRestore: boolean;
+  onEnableConfirmPaid: () => void;
 }
 
 function ChipGroup<T extends string>({
@@ -218,6 +222,7 @@ export default function VisualizePanel({
   disabled,
   engineName,
   engineCost,
+  engineCostDetail,
   onRender,
   elapsed,
   busyStage,
@@ -230,6 +235,9 @@ export default function VisualizePanel({
   onSavePreset,
   onApplyPreset,
   onDeletePreset,
+  onCollapse,
+  showConfirmRestore,
+  onEnableConfirmPaid,
 }: VisualizePanelProps) {
   const hasSun = SUN_PRESET_IDS.includes(
     settings.lighting as (typeof SUN_PRESET_IDS)[number],
@@ -282,10 +290,16 @@ export default function VisualizePanel({
     );
   }
 
+  const customNote = settings.custom_instruction?.trim() ?? "";
+  const customSnippet = customNote
+    ? `Custom: ${customNote.slice(0, 22)}${customNote.length > 22 ? "…" : ""}`
+    : "Custom";
   const sceneSummary = [
     settings.material === DEFAULT_SETTINGS.material
       ? null
-      : labelOf(MATERIALS, settings.material),
+      : settings.material === "custom"
+        ? customSnippet
+        : labelOf(MATERIALS, settings.material),
     settings.finish ? labelOf(FINISHES, settings.finish) : null,
   ]
     .filter(Boolean)
@@ -295,7 +309,9 @@ export default function VisualizePanel({
     settings.sky ? labelOf(SKIES, settings.sky) : null,
     settings.environment === DEFAULT_SETTINGS.environment
       ? null
-      : labelOf(ENVIRONMENTS, settings.environment),
+      : settings.environment === "custom"
+        ? customSnippet
+        : labelOf(ENVIRONMENTS, settings.environment),
     settings.season ? labelOf(SEASONS, settings.season) : null,
     settings.weather ? labelOf(WEATHERS, settings.weather) : null,
   ]
@@ -307,9 +323,15 @@ export default function VisualizePanel({
       <div className="controls-scroll">
       <div className="ctl-head">
         <span className="rail-title">Visualize</span>
-        <span className="dim ctl-head-model" title={engineName}>
-          Engine · {engineName}
-        </span>
+        <button
+          type="button"
+          className="pane-collapse-btn"
+          aria-label="Collapse controls"
+          title="Collapse controls"
+          onClick={onCollapse}
+        >
+          ›
+        </button>
       </div>
 
       {/* Key configs — always visible */}
@@ -374,6 +396,20 @@ export default function VisualizePanel({
           value={settings.finish}
           onChange={(v) => set({ finish: v })}
         />
+        {settings.material === "custom" && (
+          <div className="ctl custom-field">
+            <label className="ctl-label" htmlFor="custom-material-note">
+              Describe custom material
+            </label>
+            <textarea
+              id="custom-material-note"
+              className="inp detail-inp"
+              placeholder="Describe the material (also saved as Additional direction)"
+              value={settings.custom_instruction ?? ""}
+              onChange={(e) => set({ custom_instruction: e.target.value })}
+            />
+          </div>
+        )}
       </ConfigGroup>
 
       <ConfigGroup title="Environment & atmosphere" summary={envSummary}>
@@ -401,6 +437,20 @@ export default function VisualizePanel({
           value={settings.weather}
           onChange={(v) => set({ weather: v })}
         />
+        {settings.environment === "custom" && (
+          <div className="ctl custom-field">
+            <label className="ctl-label" htmlFor="custom-environment-note">
+              Describe custom environment
+            </label>
+            <textarea
+              id="custom-environment-note"
+              className="inp detail-inp"
+              placeholder="Describe the setting (also saved as Additional direction)"
+              value={settings.custom_instruction ?? ""}
+              onChange={(e) => set({ custom_instruction: e.target.value })}
+            />
+          </div>
+        )}
       </ConfigGroup>
 
       <ConfigGroup title="Camera & grade">
@@ -573,7 +623,7 @@ export default function VisualizePanel({
           </span>
           <span
             className="render-cost"
-            title="Listed price from the OpenRouter model catalog"
+            title={`${engineCost} · ${engineCostDetail}`}
           >
             {engineCost}
           </span>
@@ -582,6 +632,16 @@ export default function VisualizePanel({
           <div className="render-dirty-note">
             Settings changed since the last render
           </div>
+        )}
+        {showConfirmRestore && (
+          <button
+            type="button"
+            className="confirm-restore-btn"
+            onClick={onEnableConfirmPaid}
+            title="Show the paid confirmation again before full renders"
+          >
+            Ask before paid renders
+          </button>
         )}
         <span className="sr-only" role="status" aria-live="polite">
           {busy ? "Rendering…" : ""}

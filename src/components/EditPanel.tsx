@@ -26,6 +26,9 @@ interface EditPanelProps {
   onHoldOriginal: (hold: boolean) => void;
   onShapeTool: (k: "rect" | "lasso" | "pen" | "poly") => void;
   onApply: () => void;
+  engineName: string;
+  engineCost: string;
+  onCollapse: () => void;
 }
 
 type NumKey =
@@ -75,6 +78,9 @@ export default function EditPanel({
   onHoldOriginal,
   onShapeTool,
   onApply,
+  engineName,
+  engineCost,
+  onCollapse,
 }: EditPanelProps) {
   const dirty = isDirty(ops);
   const off = disabled || busy;
@@ -93,12 +99,24 @@ export default function EditPanel({
   return (
     <aside className="controls edit-panel">
       <div className="ctl-head">
-        <span className="rail-title">Edit</span>
-        <span className="dim">engine-free · instant</span>
+        <div className="ctl-head-main">
+          <span className="rail-title">Edit</span>
+          <span className="dim">local tools free · instant</span>
+        </div>
+        <button
+          type="button"
+          className="pane-collapse-btn"
+          aria-label="Collapse controls"
+          title="Collapse controls"
+          onClick={onCollapse}
+        >
+          ›
+        </button>
       </div>
 
       <div className="dim ctl-note">
-        Applies to this render only — doesn't re-render.
+        Local adjustments apply to this render only — no re-render. Region edit
+        (AI) uses your chosen engine and is billed per use.
       </div>
 
       {disabled ? (
@@ -152,13 +170,10 @@ export default function EditPanel({
                     aria-label={title}
                     onClick={() => {
                       const next = (ops.rotate + id) % 360;
-                      const rot = (next === 90
-                        ? 90
-                        : next === 180
-                          ? 180
-                          : next === 270
-                            ? 270
-                            : 0) as 0 | 90 | 180 | 270;
+                      let rot: 0 | 90 | 180 | 270 = 0;
+                      if (next === 90) rot = 90;
+                      else if (next === 180) rot = 180;
+                      else if (next === 270) rot = 270;
                       onChange({ rotate: rot });
                     }}
                   >
@@ -191,9 +206,12 @@ export default function EditPanel({
         </div>
       ))}
 
-      {/* model-flow tools: region edit via the engine */}
+      {/* region edit uses the paid engine and always asks first */}
       <div className="ctl">
-        <div className="ctl-label">Region edit · AI</div>
+        <div className="ctl-label">
+          Region edit · AI
+          <span className="paid-badge">Paid</span>
+        </div>
         <div className="chips">
           {REGION_TOOLS.map(({ key, label, Icon, title }) => (
             <button
@@ -216,13 +234,20 @@ export default function EditPanel({
             is active — reset it to select an area.
           </div>
         ) : (
-          regionTool && (
+          <>
             <div className="dim ctl-note">
-              Draw the shape on the stage, describe the change, press Retouch
-              selection (AI) — the engine changes only that area. Click the active
-              chip again to stop selecting.
+              Uses {engineName} on the selected area only — billed per use ·
+              {" "}
+              {engineCost}. Confirmation appears before any charge.
             </div>
-          )
+            {regionTool && (
+              <div className="dim ctl-note">
+                Draw the shape on the stage, describe the change, press Retouch
+                selection (AI) — the engine changes only that area. Click the
+                active chip again to stop selecting.
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -256,8 +281,8 @@ export default function EditPanel({
           {busy ? "Saving…" : "Apply local edits"}
         </button>
         <div className="dim ctl-note">
-          Applies to the current render and is saved as a new revision —
-          instant, no engine cost.
+          Local edits apply to the current render and save as a new minor
+          revision — instant, no engine cost.
         </div>
       </div>
     </aside>
