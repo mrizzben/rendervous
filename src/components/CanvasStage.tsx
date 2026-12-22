@@ -517,14 +517,17 @@ export default function CanvasStage({
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                 />
+                <div className="dim edit-form-note">
+                  Uses the render engine on the selected area only.
+                </div>
                 <div className="edit-form-row">
                   <button
                     type="button"
-                    className="btn-edit-apply"
+                    className="btn-retouch"
                     disabled={!instruction.trim() || busy}
                     onClick={applyRegion}
                   >
-                    {busy ? "Editing…" : "Apply edit"}
+                    {busy ? "Retouching…" : "Retouch selection (AI)"}
                   </button>
                   <button
                     type="button"

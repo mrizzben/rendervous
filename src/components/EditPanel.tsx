@@ -164,9 +164,9 @@ export default function EditPanel({
         </div>
         {regionTool && (
           <div className="dim ctl-note">
-            Draw the shape on the stage, describe the change, press Apply edit —
-            the engine changes only that area. Click the active chip again to
-            stop selecting.
+            Draw the shape on the stage, describe the change, press Retouch
+            selection (AI) — the engine changes only that area. Click the active
+            chip again to stop selecting.
           </div>
         )}
       </div>
@@ -218,7 +218,7 @@ export default function EditPanel({
           disabled={!dirty || off}
           onClick={onApply}
         >
-          {busy ? "Saving…" : "Apply edit"}
+          {busy ? "Saving…" : "Apply local edits"}
         </button>
         <div className="dim ctl-note">
           Applies to the current render and is stored as the next minor version

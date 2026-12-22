@@ -852,6 +852,30 @@ textarea:focus {
   color: #8c94a2;
   cursor: default;
 }
+.btn-retouch {
+  flex: 1;
+  background: #16221f;
+  color: #7fe0c3;
+  border: 1px solid #2a4a40;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-weight: 600;
+  font-size: 12px;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  cursor: pointer;
+}
+.btn-retouch:hover:not(:disabled) {
+  background: #1a2b27;
+  border-color: #63e6be;
+}
+.btn-retouch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.edit-form-note {
+  font-size: 10.5px;
+  line-height: 1.4;
+}
 .btn-edit-cancel {
   flex: none;
   background: none;
