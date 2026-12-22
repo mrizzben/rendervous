@@ -98,13 +98,24 @@ export default function Filmstrip({
                 </button>
               </div>
               <div className="film-meta">
-                <span className="film-label">{r.label}</span>
-                {r.id === currentId && (
-                  <span className="film-cur">current</span>
-                )}
-                <span className="film-sub">
-                  {r.model ? shortModel(r.model) : "?"}
-                </span>
+                <div className="film-meta-row">
+                  <span className="film-label" title={r.label}>
+                    {r.label}
+                  </span>
+                  {r.id === currentId && (
+                    <span className="film-cur">current</span>
+                  )}
+                </div>
+                <div className="film-meta-row">
+                  <span className="film-sub" title={r.model ?? undefined}>
+                    {r.model ? shortModel(r.model) : "?"}
+                  </span>
+                  {compare.includes(r.id) && (
+                    <span className="film-cmp">
+                      Compare {compare.indexOf(r.id) + 1}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           ))}
