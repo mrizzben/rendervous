@@ -62,7 +62,6 @@ interface ConfirmRequest {
   title: string;
   body: string;
   confirmLabel: string;
-  danger?: boolean;
   onConfirm: () => Promise<void> | void;
 }
 
@@ -389,7 +388,6 @@ export default function App() {
       title: `Delete ${rev.label}?`,
       body: "This render will be removed from the filmstrip permanently.",
       confirmLabel: "Delete render",
-      danger: true,
       onConfirm: async () => {
         setDeleting((prev) => new Set(prev).add(id));
         try {
@@ -490,7 +488,6 @@ export default function App() {
       title: `Delete "${p.name}"?`,
       body: `This permanently deletes ${countLabel(counts.designs, "design")} and ${countLabel(counts.renders, counts.rendersLabel)}. This cannot be undone.`,
       confirmLabel: "Delete project",
-      danger: true,
       onConfirm: async () => {
         try {
           await deleteProject(id);
@@ -526,7 +523,6 @@ export default function App() {
       title: `Delete design "${d.name}"?`,
       body: `This permanently deletes the design and ${countLabel(renders, "render")}. This cannot be undone.`,
       confirmLabel: "Delete design",
-      danger: true,
       onConfirm: async () => {
         try {
           await deleteDesign(id);
@@ -793,9 +789,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className={
-                  confirmRequest.danger ? "btn-modal-danger" : "btn-modal-confirm"
-                }
+                className="btn-modal-danger"
                 disabled={confirmBusy}
                 onClick={runConfirm}
               >
