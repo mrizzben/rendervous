@@ -59,6 +59,7 @@ function ChipGroup<T extends string>({
             key={o.id}
             type="button"
             className={`chip ${value === o.id ? "active" : ""}`}
+            aria-pressed={value === o.id}
             onClick={() => onChange(o.id)}
           >
             {o.label}
@@ -84,12 +85,15 @@ function AutoChipGroup<T extends string>({
     <div className="ctl">
       <div className="ctl-label">
         {label}
-        <span className="fid-val">{value ?? "auto"}</span>
+        <span className="fid-val">
+          {value === undefined ? "Auto" : (labelOf(options, value) ?? "Auto")}
+        </span>
       </div>
       <div className="chips">
         <button
           type="button"
           className={`chip ${value ? "" : "active"}`}
+          aria-pressed={!value}
           onClick={() => onChange(undefined)}
         >
           Auto
@@ -99,6 +103,7 @@ function AutoChipGroup<T extends string>({
             key={o.id}
             type="button"
             className={`chip ${value === o.id ? "active" : ""}`}
+            aria-pressed={value === o.id}
             onClick={() => onChange(o.id)}
           >
             {o.label}
@@ -118,6 +123,7 @@ function RangeControl({
   step,
   disabled,
   scale,
+  note,
   onChange,
 }: {
   label: string;
@@ -128,16 +134,23 @@ function RangeControl({
   step?: number;
   disabled?: boolean;
   scale: [string, string];
+  note?: ReactNode;
   onChange: (v: number) => void;
 }) {
+  const inputId = `viz-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
     <div className="ctl">
       <div className="ctl-label">
         {label}
-        <span className="fid-val">{display}</span>
+        <span className={`fid-val ${disabled ? "off" : ""}`}>
+          {display}
+        </span>
       </div>
       <input
+        id={inputId}
         type="range"
+        aria-label={label}
+        aria-valuetext={display}
         min={min}
         max={max}
         step={step}
@@ -149,6 +162,7 @@ function RangeControl({
         <span>{scale[0]}</span>
         <span>{scale[1]}</span>
       </div>
+      {note && <div className="dim ctl-note">{note}</div>}
     </div>
   );
 }
@@ -183,6 +197,12 @@ const labelOf = <T extends string>(
   id: T | undefined,
 ) => options.find((o) => o.id === id)?.label;
 
+function fidelityTier(fidelity: number): "strict" | "balanced" | "creative" {
+  if (fidelity >= 80) return "strict";
+  if (fidelity >= 41) return "balanced";
+  return "creative";
+}
+
 export default function VisualizePanel({
   settings,
   onChange,
@@ -200,6 +220,29 @@ export default function VisualizePanel({
     settings.lighting as (typeof SUN_PRESET_IDS)[number],
   );
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
+  const lampDisabled =
+    settings.lighting !== "night" && settings.lighting !== "sunset";
+  const fidelity = fidelityTier(settings.fidelity);
+  let renderLabel: ReactNode;
+  if (busy) {
+    renderLabel = (
+      <>
+        <span className="spinner" /> Rendering… {elapsed}s
+      </>
+    );
+  } else if (disabled) {
+    renderLabel = "Import a design to render";
+  } else {
+    renderLabel = (
+      <>
+        <span>Render</span>
+        <span className="btn-render-sub">
+          {labelOf(STYLES, settings.style)} ·{" "}
+          {labelOf(LIGHTINGS, settings.lighting)}
+        </span>
+      </>
+    );
+  }
 
   const sceneSummary = [
     settings.material === DEFAULT_SETTINGS.material
@@ -225,7 +268,7 @@ export default function VisualizePanel({
     <aside className="controls">
       <div className="ctl-head">
         <span className="rail-title">Visualize</span>
-        <span className="dim">model · {engineName}</span>
+        <span className="dim">Engine · {engineName}</span>
       </div>
 
       {/* Key configs — always visible */}
@@ -249,26 +292,31 @@ export default function VisualizePanel({
         max={LAMP_TEMP_MAX}
         step={100}
         value={settings.lamp_temp ?? 3000}
-        disabled={
-          settings.lighting !== "night" && settings.lighting !== "sunset"
-        }
+        disabled={lampDisabled}
         scale={["WARM WHITE ~2700K", "DAYLIGHT ~6000K"]}
+        note={lampDisabled ? "Applies to Night and Sunset lighting" : undefined}
         onChange={(v) => set({ lamp_temp: v })}
       />
 
       <RangeControl
         label="Geometry fidelity"
-        display={
-          settings.fidelity >= 80
-            ? "strict"
-            : settings.fidelity >= 41
-              ? "balanced"
-              : "creative"
-        }
+        display={fidelity}
         min={0}
         max={100}
         value={settings.fidelity}
         scale={["CREATIVE", "STRICT"]}
+        note={
+          <>
+            Strict — geometry and camera locked · Balanced — surfaces may adapt
+            slightly · Creative — may reinterpret details
+            {fidelity !== "strict" && (
+              <div className="fid-caution">
+                The model may alter geometry — not recommended for client
+                review
+              </div>
+            )}
+          </>
+        }
         onChange={(v) => set({ fidelity: v })}
       />
 
@@ -429,27 +477,16 @@ export default function VisualizePanel({
 
       {/* Sticky footer: prompt + Render always visible, no scrolling */}
       <div className="render-footer">
+        <span className="sr-only" role="status" aria-live="polite">
+          {busy ? "Rendering…" : ""}
+        </span>
         <button
+          type="button"
           className="btn-render"
           onClick={onRender}
           disabled={busy || disabled}
         >
-          {busy ? (
-            <>
-              <span className="spinner" /> Rendering… {elapsed}s
-            </>
-          ) : disabled ? (
-            "Import a design to render"
-          ) : (
-            <>
-              Render{" "}
-              {settings.lighting === "golden_hour"
-                ? "golden hour"
-                : settings.style === "photoreal"
-                  ? "photoreal"
-                  : settings.style}
-            </>
-          )}
+          {renderLabel}
         </button>
       </div>
     </aside>

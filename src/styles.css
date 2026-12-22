@@ -1021,6 +1021,9 @@ textarea:focus {
   text-transform: none;
   letter-spacing: 0.3px;
 }
+.fid-val.off {
+  color: #7d8594;
+}
 
 .chips {
   display: flex;
@@ -1282,6 +1285,14 @@ input[type="range"]:disabled {
   background: #232830;
   color: #8c94a2;
 }
+.btn-render-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  opacity: 0.75;
+}
 .btn-render .spinner {
   display: inline-block;
   width: 13px;
@@ -1302,6 +1313,10 @@ input[type="range"]:disabled {
   line-height: 1.55;
   margin-top: 8px;
   font-size: 11px;
+}
+.fid-caution {
+  color: #e8a14f;
+  margin-top: 4px;
 }
 
 /* ---- filmstrip ---- */
@@ -1563,6 +1578,17 @@ input[type="range"]:disabled {
 /* ---------- misc ---------- */
 .mt {
   margin-top: 10px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .flex {
   display: flex;
