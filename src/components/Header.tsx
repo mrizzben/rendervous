@@ -1,6 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Star } from "lucide-react";
 import type { ModelInfo } from "../api";
 import { renderCostLabel, modelName, saveKey, storedKey } from "../api";
+
+const FAVOURITES_KEY = "rendervous_favourite_engines";
+
+function loadFavourites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVOURITES_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is string => typeof v === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFavourites(ids: string[]) {
+  try {
+    localStorage.setItem(FAVOURITES_KEY, JSON.stringify(ids));
+  } catch {
+    // storage unavailable — keep the in-memory favourite for this session
+  }
+}
 
 const brandLogo = new URL(
   "../../assets/rendervous_logo.png",
@@ -29,6 +52,7 @@ export default function Header({
 }: HeaderProps) {
   const [apiKey, setApiKey] = useState(() => storedKey());
   const [savedKey, setSavedKey] = useState(() => storedKey());
+  const [favourites, setFavourites] = useState<string[]>(loadFavourites);
   const [showKey, setShowKey] = useState(false);
   const [flash, setFlash] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -37,11 +61,27 @@ export default function Header({
   const sortedModels = useMemo(
     () =>
       [...models].sort((a, b) => {
+        const af = favourites.includes(a.id);
+        const bf = favourites.includes(b.id);
+        if (af !== bf) return af ? -1 : 1;
         if (a.recommended !== b.recommended) return a.recommended ? -1 : 1;
         return a.id.localeCompare(b.id);
       }),
-    [models],
+    [models, favourites],
   );
+  const activeModel = models.find((m) => m.id === modelId) ?? null;
+  const activeIsFavourite = favourites.includes(modelId);
+  const toggleFavourite = () => {
+    if (!activeModel) return;
+    const next = activeIsFavourite
+      ? favourites.filter((id) => id !== modelId)
+      : [...favourites, modelId];
+    setFavourites(next);
+    saveFavourites(next);
+    announce(
+      `${modelName(activeModel)} ${activeIsFavourite ? "removed from" : "added to"} favourites.`,
+    );
+  };
 
   useEffect(() => {
     if (focusKeyRequest) inputRef.current?.focus();
@@ -151,24 +191,51 @@ export default function Header({
         </div>
       </div>
 
-      <label className="modelbox">
-        <span className="modelbox-label">Engine</span>
+      <div className="modelbox">
+        <label className="modelbox-label" htmlFor="engine-select">
+          Engine
+        </label>
         <select
+          id="engine-select"
           value={modelId}
           onChange={(e) => onModelChange(e.target.value)}
-          title="OpenRouter image engine used for renders. ★ = Recommended — best fidelity/cost."
+          title="OpenRouter image engine used for renders. Favourites are listed first; Recommended = best fidelity/cost."
         >
           {models.length === 0 && (
             <option value="">loading engines…</option>
           )}
           {sortedModels.map((m) => (
             <option key={m.id} value={m.id}>
+              {favourites.includes(m.id) ? "★ " : ""}
               {modelName(m)} — {renderCostLabel(m)}
-              {m.recommended ? " ★ Recommended" : ""}
+              {m.recommended ? " · Recommended" : ""}
             </option>
           ))}
         </select>
-      </label>
+        <button
+          type="button"
+          className={`model-fav ${activeIsFavourite ? "active" : ""}`}
+          aria-label={
+            activeIsFavourite
+              ? `Remove ${activeModel ? modelName(activeModel) : "engine"} from favourites`
+              : `Add ${activeModel ? modelName(activeModel) : "engine"} to favourites`
+          }
+          aria-pressed={activeIsFavourite}
+          title={
+            activeIsFavourite
+              ? "Remove engine from favourites"
+              : "Favourite this engine (saved in this browser)"
+          }
+          disabled={!activeModel}
+          onClick={toggleFavourite}
+        >
+          <Star
+            size={16}
+            fill={activeIsFavourite ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
     </header>
   );
 }

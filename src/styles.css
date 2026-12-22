@@ -284,6 +284,37 @@ textarea:focus {
   padding: 6px 9px;
   color: #edf0f4;
 }
+.model-fav {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #0f1115;
+  border: 1px solid #232830;
+  border-radius: 6px;
+  color: #8b94a2;
+  cursor: pointer;
+  transition:
+    color 0.12s,
+    border-color 0.12s,
+    background 0.12s;
+}
+.model-fav:hover:not(:disabled) {
+  color: #e8a14f;
+  border-color: #5c4a2e;
+}
+.model-fav.active {
+  color: #e8a14f;
+  border-color: #5c4a2e;
+  background: #1d1810;
+}
+.model-fav:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .sel,
 .modelbox select {
   -webkit-appearance: none;
