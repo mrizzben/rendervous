@@ -56,7 +56,18 @@ export default function Filmstrip({
             <div
               key={r.id}
               className={`film-cell ${r.id === currentId ? "current" : ""} ${compare.includes(r.id) ? "cmp" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${r.label} · ${r.model ? shortModel(r.model) : "unknown engine"} · ${r.id === currentId ? "current" : "make current"}`}
+              aria-current={r.id === currentId ? "true" : undefined}
               onClick={() => onSetCurrent(r.id)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSetCurrent(r.id);
+                }
+              }}
               title={`${r.label} · ${fmtDate(r.created_at)}`}
             >
               {r.image_url && (
@@ -77,6 +88,7 @@ export default function Filmstrip({
                 <button
                   className={`fa ${compare.includes(r.id) ? "sel" : ""}`}
                   disabled={compare.length >= 2 && !compare.includes(r.id)}
+                  aria-pressed={compare.includes(r.id)}
                   aria-label={
                     compare.includes(r.id)
                       ? "Remove from comparison"

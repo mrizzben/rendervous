@@ -1362,8 +1362,15 @@ input[type="range"]:disabled {
   gap: 4px;
 }
 .film-cell:hover .film-actions,
-.film-cell:focus-within .film-actions {
+.film-cell:focus-within .film-actions,
+.film-cell.current .film-actions,
+.film-cell.cmp .film-actions {
   display: flex;
+}
+@media (hover: none), (pointer: coarse) {
+  .film-actions {
+    display: flex;
+  }
 }
 .fa {
   width: 24px;
