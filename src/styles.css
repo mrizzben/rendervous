@@ -1632,6 +1632,62 @@ input[type="range"]:disabled {
   background: #1d2128;
   color: #fff;
 }
+.confirm-dialog {
+  max-width: 340px;
+}
+.confirm-dialog h3 {
+  margin: 0 24px 8px 0;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+.confirm-dialog p {
+  margin: 0;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.btn-modal-confirm,
+.btn-modal-danger {
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-weight: 600;
+  font-size: 12.5px;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  cursor: pointer;
+}
+.btn-modal-confirm {
+  background: #16221f;
+  border: 1px solid #2a4a40;
+  color: #7fe0c3;
+}
+.btn-modal-confirm:hover:not(:disabled) {
+  background: #1a2b27;
+  border-color: #63e6be;
+}
+.btn-modal-danger {
+  background: #2a181b;
+  border: 1px solid #f26d6d;
+  color: #ff9c9c;
+}
+.btn-modal-danger:hover:not(:disabled) {
+  background: #3a1f22;
+}
+.btn-modal-confirm:disabled,
+.btn-modal-danger:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.preset-save-row {
+  margin-bottom: 6px;
+}
+.stage-new-project {
+  width: 240px;
+  max-width: 100%;
+}
 
 /* ---------- misc ---------- */
 .mt {

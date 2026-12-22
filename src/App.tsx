@@ -55,6 +55,17 @@ import {
 
 const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
 
+const countLabel = (n: number, noun: string) =>
+  `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+interface ConfirmRequest {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void> | void;
+}
+
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
@@ -64,6 +75,10 @@ export default function App() {
   const [uploadNotice, setUploadNotice] = useState("");
   const [uploading, setUploading] = useState(false);
   const [addedDesignId, setAddedDesignId] = useState<number | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(
+    null,
+  );
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -367,23 +382,63 @@ export default function App() {
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = (id: number) => {
     const rev = revisions.find((r) => r.id === id);
     if (!rev) return;
-    if (!window.confirm(`Delete ${rev.label}?`)) return;
-    setDeleting((prev) => new Set(prev).add(id));
+    setConfirmRequest({
+      title: `Delete ${rev.label}?`,
+      body: "This render will be removed from the filmstrip permanently.",
+      confirmLabel: "Delete render",
+      danger: true,
+      onConfirm: async () => {
+        setDeleting((prev) => new Set(prev).add(id));
+        try {
+          await deleteRevision(id);
+          await reload();
+        } catch (e) {
+          fail(e);
+        } finally {
+          setDeleting((prev) => {
+            const n = new Set(prev);
+            n.delete(id);
+            return n;
+          });
+        }
+      },
+    });
+  };
+
+  const runConfirm = async () => {
+    if (!confirmRequest || confirmBusy) return;
+    setConfirmBusy(true);
     try {
-      await deleteRevision(id);
-      await reload();
-    } catch (e) {
-      fail(e);
+      await confirmRequest.onConfirm();
+      setConfirmRequest(null);
     } finally {
-      setDeleting((prev) => {
-        const n = new Set(prev);
-        n.delete(id);
-        return n;
-      });
+      setConfirmBusy(false);
     }
+  };
+
+  // Object counts for the confirmation modal: loaded designs/revisions are
+  // exact for the active project; other projects use the summary counts.
+  const projectCounts = (id: number) => {
+    if (id === projectId) {
+      return {
+        designs: designs.length,
+        renders: designs.reduce(
+          (n, d) =>
+            n + d.visualizations.reduce((m, v) => m + v.revisions.length, 0),
+          0,
+        ),
+        rendersLabel: "render",
+      };
+    }
+    const p = projects.find((x) => x.id === id);
+    return {
+      designs: p?.design_count ?? 0,
+      renders: p?.visualization_count ?? 0,
+      rendersLabel: "visualization",
+    };
   };
 
   // ---- project & design archive/delete -----------------------------------
@@ -399,47 +454,56 @@ export default function App() {
     }
   };
 
-  const handleArchiveProject = async (id: number) => {
-    const p = projects.find((x) => x.id === id);
-    const archiving = !p?.archived;
-    if (
-      archiving &&
-      !window.confirm(
-        `Archive "${p?.name}"? Hide it from the project list until restored.`,
-      )
-    )
-      return;
-    try {
-      await setProjectArchived(id, archiving);
-      setProjects(await listProjects(true));
-      if (projectId === id && archiving) {
-        setProjectId(null);
-        setDesigns([]);
-      }
-    } catch (e) {
-      fail(e);
-    }
-  };
-
-  const handleDeleteProject = async (id: number) => {
+  const handleArchiveProject = (id: number) => {
     const p = projects.find((x) => x.id === id);
     if (!p) return;
-    if (
-      !window.confirm(
-        `Delete "${p.name}" and ALL its designs and renders? This cannot be undone.`,
-      )
-    )
-      return;
-    try {
-      await deleteProject(id);
-      setProjects((prev) => prev.filter((x) => x.id !== id));
-      if (projectId === id) {
-        setProjectId(null);
-        setDesigns([]);
+    const apply = async (archiving: boolean) => {
+      try {
+        await setProjectArchived(id, archiving);
+        setProjects(await listProjects(true));
+        if (projectId === id && archiving) {
+          setProjectId(null);
+          setDesigns([]);
+        }
+      } catch (e) {
+        fail(e);
       }
-    } catch (e) {
-      fail(e);
+    };
+    if (p.archived) {
+      void apply(false);
+      return;
     }
+    const counts = projectCounts(id);
+    setConfirmRequest({
+      title: `Archive "${p.name}"?`,
+      body: `Hide it from the project list until restored. It holds ${countLabel(counts.designs, "design")} and ${countLabel(counts.renders, counts.rendersLabel)}.`,
+      confirmLabel: "Archive project",
+      onConfirm: () => apply(true),
+    });
+  };
+
+  const handleDeleteProject = (id: number) => {
+    const p = projects.find((x) => x.id === id);
+    if (!p) return;
+    const counts = projectCounts(id);
+    setConfirmRequest({
+      title: `Delete "${p.name}"?`,
+      body: `This permanently deletes ${countLabel(counts.designs, "design")} and ${countLabel(counts.renders, counts.rendersLabel)}. This cannot be undone.`,
+      confirmLabel: "Delete project",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await deleteProject(id);
+          setProjects((prev) => prev.filter((x) => x.id !== id));
+          if (projectId === id) {
+            setProjectId(null);
+            setDesigns([]);
+          }
+        } catch (e) {
+          fail(e);
+        }
+      },
+    });
   };
 
   const handleArchiveDesign = async (id: number, archived: boolean) => {
@@ -451,27 +515,32 @@ export default function App() {
     }
   };
 
-  const handleDeleteDesign = async (id: number) => {
+  const handleDeleteDesign = (id: number) => {
     const d = designs.find((x) => x.id === id);
-    if (
-      !window.confirm(
-        `Delete design "${d?.name}" and all its renders? This cannot be undone.`,
-      )
-    )
-      return;
-    try {
-      await deleteDesign(id);
-      await reload();
-    } catch (e) {
-      fail(e);
-    }
+    if (!d) return;
+    const renders = d.visualizations.reduce(
+      (n, v) => n + v.revisions.length,
+      0,
+    );
+    setConfirmRequest({
+      title: `Delete design "${d.name}"?`,
+      body: `This permanently deletes the design and ${countLabel(renders, "render")}. This cannot be undone.`,
+      confirmLabel: "Delete design",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await deleteDesign(id);
+          await reload();
+        } catch (e) {
+          fail(e);
+        }
+      },
+    });
   };
 
   // ---- user presets (model + visualization config + additional prompt) -----
 
-  const handleSavePreset = () => {
-    const name = window.prompt("Name the preset", "My Preset");
-    if (name === null) return; // cancelled
+  const handleSavePreset = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     const preset: Preset = { name: trimmed, modelId, settings };
@@ -616,13 +685,8 @@ export default function App() {
             onUpload={handleUpload}
             uploadError={uploadError}
             uploading={uploading}
-            onCreateProject={() => {
-              const name = window.prompt(
-                "Name the new project",
-                "Untitled Project",
-              );
-              if (name === null) return; // cancelled
-              handleNewProject(name.trim() || "Untitled Project");
+            onCreateProject={(name) => {
+              void handleNewProject(name);
             }}
           />
           {activeDesign && !editTab && (
@@ -691,6 +755,39 @@ export default function App() {
             </span>
           </div>
           <CompareView a={compare[0]} b={compare[1]} currentId={currentId} />
+        </Modal>
+      )}
+
+      {confirmRequest && (
+        <Modal
+          onClose={() => {
+            if (!confirmBusy) setConfirmRequest(null);
+          }}
+        >
+          <div className="confirm-dialog">
+            <h3>{confirmRequest.title}</h3>
+            <p className="dim">{confirmRequest.body}</p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-edit-cancel"
+                disabled={confirmBusy}
+                onClick={() => setConfirmRequest(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={
+                  confirmRequest.danger ? "btn-modal-danger" : "btn-modal-confirm"
+                }
+                disabled={confirmBusy}
+                onClick={runConfirm}
+              >
+                {confirmBusy ? "Working…" : confirmRequest.confirmLabel}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

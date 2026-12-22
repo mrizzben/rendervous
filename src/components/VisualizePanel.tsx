@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { Settings } from "../api";
 import type { Preset } from "../options";
+import { PlusIcon } from "../icons";
 import {
   DEFAULT_SETTINGS,
   ENVIRONMENTS,
@@ -35,7 +36,7 @@ interface VisualizePanelProps {
   elapsed: number;
   changedSinceRender: boolean;
   presets: Preset[];
-  onSavePreset: () => void;
+  onSavePreset: (name: string) => void;
   onApplyPreset: (p: Preset) => void;
   onDeletePreset: (name: string) => void;
 }
@@ -205,6 +206,15 @@ export default function VisualizePanel({
   // Snapshot of the settings before "Reset render settings" so one click can
   // undo it (the custom instruction is never touched by the reset anyway).
   const [prevSettings, setPrevSettings] = useState<Settings | null>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const submitPreset = () => {
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    onSavePreset(trimmed);
+    setPresetName("");
+    setSavingPreset(false);
+  };
   const resetRenderSettings = () => {
     setPrevSettings(settings);
     onChange({ ...DEFAULT_SETTINGS, custom_instruction: settings.custom_instruction });
@@ -402,15 +412,45 @@ export default function VisualizePanel({
       {/* Saved presets: one click restores a stored model + config combo */}
       <div className="ctl">
         <div className="ctl-label">Presets</div>
+        {savingPreset && (
+          <div className="new-proj-row preset-save-row">
+            <input
+              className="inp new-proj"
+              placeholder="Preset name…"
+              autoFocus
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitPreset();
+                if (e.key === "Escape") {
+                  setPresetName("");
+                  setSavingPreset(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn new-proj-add"
+              disabled={!presetName.trim()}
+              title="Save preset"
+              aria-label="Save preset"
+              onClick={submitPreset}
+            >
+              <PlusIcon size={14} />
+            </button>
+          </div>
+        )}
         <div className="chips">
-          <button
-            type="button"
-            className="chip preset-save"
-            onClick={onSavePreset}
-            disabled={busy}
-          >
-            + Save
-          </button>
+          {!savingPreset && (
+            <button
+              type="button"
+              className="chip preset-save"
+              onClick={() => setSavingPreset(true)}
+              disabled={busy}
+            >
+              + Save
+            </button>
+          )}
           {presets.map((p) => (
             <span key={p.name} className="chip preset-chip">
               <button

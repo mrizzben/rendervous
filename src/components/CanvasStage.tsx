@@ -58,7 +58,7 @@ interface CanvasStageProps {
   onUpload: (f: File | null) => void;
   uploadError?: string;
   uploading?: boolean;
-  onCreateProject: () => void;
+  onCreateProject: (name: string) => void;
 }
 
 const clampf = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -90,6 +90,7 @@ export default function CanvasStage({
   const [sel, setSel] = useState<Shape | null>(null);
   const [instruction, setInstruction] = useState("");
   const [imgLoaded, setImgLoaded] = useState(false); // recompute box once loaded
+  const [newProjName, setNewProjName] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const dragRef = useRef<DragMode | null>(null);
@@ -290,6 +291,13 @@ export default function CanvasStage({
     });
   };
 
+  const submitNewProject = () => {
+    const name = newProjName.trim();
+    if (!name) return;
+    onCreateProject(name);
+    setNewProjName("");
+  };
+
   const dropZone = (
     <div
       className="stage-empty"
@@ -306,9 +314,26 @@ export default function CanvasStage({
           </div>
           <h2>Start with a project</h2>
           <p>Create a project, then import your architectural design.</p>
-          <button className="btn-cta" onClick={onCreateProject}>
-            New project
-          </button>
+          <div className="new-proj-row stage-new-project">
+            <input
+              className="inp new-proj"
+              placeholder="new project…"
+              value={newProjName}
+              onChange={(e) => setNewProjName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitNewProject();
+              }}
+            />
+            <button
+              className="btn new-proj-add"
+              disabled={!newProjName.trim()}
+              title="Create project"
+              aria-label="Create project"
+              onClick={submitNewProject}
+            >
+              <PlusIcon size={14} />
+            </button>
+          </div>
         </>
       ) : (
         <>
