@@ -9,6 +9,8 @@ import type {
   AspectRatio,
 } from "./api";
 import {
+  ACCEPTED_LIST,
+  MAX_UPLOAD_MB,
   createProject,
   createVisualization,
   deleteDesign,
@@ -44,17 +46,37 @@ import { bakeEdit, DEFAULT_OPS, type EditOps } from "./lib/imageEdit";
 import {
   DEFAULT_SETTINGS,
   loadPresets,
+  loadSettingsDraft,
   savePresets,
+  saveSettingsDraft,
   type Preset,
 } from "./options";
 
 const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
+
+const countLabel = (n: number, noun: string) =>
+  `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+interface ConfirmRequest {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void> | void;
+}
 
 export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
   const [serverKey, setServerKey] = useState(false);
   const [banner, setBanner] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [addedDesignId, setAddedDesignId] = useState<number | null>(null);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(
+    null,
+  );
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -140,6 +162,34 @@ export default function App() {
     setCompareIds([]);
   }, [designId, projectId, designRatio]);
 
+  // Per-design settings: a saved draft wins, then the visualization's own
+  // settings, then defaults. Switching designs never carries old config over.
+  useEffect(() => {
+    if (designId == null) {
+      setSettings(DEFAULT_SETTINGS);
+      return;
+    }
+    const draft = loadSettingsDraft(designId);
+    const base = draft ?? activeViz?.settings;
+    setSettings({ ...DEFAULT_SETTINGS, ...(base ?? {}) });
+    // Only design switches re-hydrate; activeViz arrives with the design.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designId]);
+
+  const applySettings = (next: Settings) => {
+    setSettings(next);
+    if (designId != null) saveSettingsDraft(designId, next);
+  };
+
+  // The Edit tab needs a render: reset to Render whenever the design/project
+  // changes or the current render disappears (deletion, failed reload).
+  useEffect(() => {
+    setStageTab("render");
+  }, [designId, projectId]);
+  useEffect(() => {
+    if (!currentRev) setStageTab("render");
+  }, [currentRev]);
+
   useEffect(() => {
     if (!busy) return;
     setElapsed(0);
@@ -151,6 +201,12 @@ export default function App() {
     return () => clearInterval(iv);
   }, [busy]);
 
+  useEffect(() => {
+    if (!uploadNotice) return;
+    const t = window.setTimeout(() => setUploadNotice(""), 4000);
+    return () => window.clearTimeout(t);
+  }, [uploadNotice]);
+
   // one shared catch: show the error message in the banner
   const fail = (e: unknown) =>
     setBanner(e instanceof Error ? e.message : String(e));
@@ -158,6 +214,7 @@ export default function App() {
   const loadProject = async (id: number) => {
     setProjectId(id);
     setDesignId(null);
+    setUploadError("");
     try {
       const d = await getProject(id);
       setDesigns(d.designs);
@@ -202,24 +259,41 @@ export default function App() {
   };
 
   const handleUpload = async (file: File | null) => {
-    if (!file || projectId == null) return;
+    if (!file || projectId == null || uploading) return;
     setBanner("");
+    setUploadError("");
+    setUploadNotice("");
+    // Shared validation for the rail picker and stage drop/browse.
+    if (!ACCEPTED_LIST.includes(file.type)) {
+      setUploadError("Only JPEG, PNG or WebP images.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setUploadError(`Image is too large — the max file size is ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
+    setUploading(true);
     try {
       const isFirst = designs.length === 0;
+      const designName = isFirst ? "Reference" : file.name;
       const [d, dims] = await Promise.all([
-        uploadDesign(projectId, isFirst ? "Reference" : file.name, file),
+        uploadDesign(projectId, designName, file),
         measureImage(file).catch(() => null),
       ]);
       setDesignRatio(dims?.ratio ?? null);
       const fresh = await getProject(projectId);
       const dd = fresh.designs.find((x) => x.id === d.id);
       if (dd && dd.visualizations.length === 0) {
-        await createVisualization(d.id, "Renders", settings);
+        await createVisualization(d.id, "Renders", DEFAULT_SETTINGS);
       }
       await reload();
       setDesignId(d.id);
+      setAddedDesignId(d.id);
+      setUploadNotice(`Added "${designName}"`);
     } catch (e) {
       fail(e);
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -306,23 +380,62 @@ export default function App() {
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = (id: number) => {
     const rev = revisions.find((r) => r.id === id);
     if (!rev) return;
-    if (!window.confirm(`Delete ${rev.label}?`)) return;
-    setDeleting((prev) => new Set(prev).add(id));
+    setConfirmRequest({
+      title: `Delete ${rev.label}?`,
+      body: "This render will be removed from the filmstrip permanently.",
+      confirmLabel: "Delete render",
+      onConfirm: async () => {
+        setDeleting((prev) => new Set(prev).add(id));
+        try {
+          await deleteRevision(id);
+          await reload();
+        } catch (e) {
+          fail(e);
+        } finally {
+          setDeleting((prev) => {
+            const n = new Set(prev);
+            n.delete(id);
+            return n;
+          });
+        }
+      },
+    });
+  };
+
+  const runConfirm = async () => {
+    if (!confirmRequest || confirmBusy) return;
+    setConfirmBusy(true);
     try {
-      await deleteRevision(id);
-      await reload();
-    } catch (e) {
-      fail(e);
+      await confirmRequest.onConfirm();
+      setConfirmRequest(null);
     } finally {
-      setDeleting((prev) => {
-        const n = new Set(prev);
-        n.delete(id);
-        return n;
-      });
+      setConfirmBusy(false);
     }
+  };
+
+  // Object counts for the confirmation modal: loaded designs/revisions are
+  // exact for the active project; other projects use the summary counts.
+  const projectCounts = (id: number) => {
+    if (id === projectId) {
+      return {
+        designs: designs.length,
+        renders: designs.reduce(
+          (n, d) =>
+            n + d.visualizations.reduce((m, v) => m + v.revisions.length, 0),
+          0,
+        ),
+        rendersLabel: "render",
+      };
+    }
+    const p = projects.find((x) => x.id === id);
+    return {
+      designs: p?.design_count ?? 0,
+      renders: p?.visualization_count ?? 0,
+      rendersLabel: "visualization",
+    };
   };
 
   // ---- project & design archive/delete -----------------------------------
@@ -338,47 +451,55 @@ export default function App() {
     }
   };
 
-  const handleArchiveProject = async (id: number) => {
-    const p = projects.find((x) => x.id === id);
-    const archiving = !p?.archived;
-    if (
-      archiving &&
-      !window.confirm(
-        `Archive "${p?.name}"? Hide it from the project list until restored.`,
-      )
-    )
-      return;
-    try {
-      await setProjectArchived(id, archiving);
-      setProjects(await listProjects(true));
-      if (projectId === id && archiving) {
-        setProjectId(null);
-        setDesigns([]);
-      }
-    } catch (e) {
-      fail(e);
-    }
-  };
-
-  const handleDeleteProject = async (id: number) => {
+  const handleArchiveProject = (id: number) => {
     const p = projects.find((x) => x.id === id);
     if (!p) return;
-    if (
-      !window.confirm(
-        `Delete "${p.name}" and ALL its designs and renders? This cannot be undone.`,
-      )
-    )
-      return;
-    try {
-      await deleteProject(id);
-      setProjects((prev) => prev.filter((x) => x.id !== id));
-      if (projectId === id) {
-        setProjectId(null);
-        setDesigns([]);
+    const apply = async (archiving: boolean) => {
+      try {
+        await setProjectArchived(id, archiving);
+        setProjects(await listProjects(true));
+        if (projectId === id && archiving) {
+          setProjectId(null);
+          setDesigns([]);
+        }
+      } catch (e) {
+        fail(e);
       }
-    } catch (e) {
-      fail(e);
+    };
+    if (p.archived) {
+      void apply(false);
+      return;
     }
+    const counts = projectCounts(id);
+    setConfirmRequest({
+      title: `Archive "${p.name}"?`,
+      body: `Hide it from the project list until restored. It holds ${countLabel(counts.designs, "design")} and ${countLabel(counts.renders, counts.rendersLabel)}.`,
+      confirmLabel: "Archive project",
+      onConfirm: () => apply(true),
+    });
+  };
+
+  const handleDeleteProject = (id: number) => {
+    const p = projects.find((x) => x.id === id);
+    if (!p) return;
+    const counts = projectCounts(id);
+    setConfirmRequest({
+      title: `Delete "${p.name}"?`,
+      body: `This permanently deletes ${countLabel(counts.designs, "design")} and ${countLabel(counts.renders, counts.rendersLabel)}. This cannot be undone.`,
+      confirmLabel: "Delete project",
+      onConfirm: async () => {
+        try {
+          await deleteProject(id);
+          setProjects((prev) => prev.filter((x) => x.id !== id));
+          if (projectId === id) {
+            setProjectId(null);
+            setDesigns([]);
+          }
+        } catch (e) {
+          fail(e);
+        }
+      },
+    });
   };
 
   const handleArchiveDesign = async (id: number, archived: boolean) => {
@@ -390,27 +511,31 @@ export default function App() {
     }
   };
 
-  const handleDeleteDesign = async (id: number) => {
+  const handleDeleteDesign = (id: number) => {
     const d = designs.find((x) => x.id === id);
-    if (
-      !window.confirm(
-        `Delete design "${d?.name}" and all its renders? This cannot be undone.`,
-      )
-    )
-      return;
-    try {
-      await deleteDesign(id);
-      await reload();
-    } catch (e) {
-      fail(e);
-    }
+    if (!d) return;
+    const renders = d.visualizations.reduce(
+      (n, v) => n + v.revisions.length,
+      0,
+    );
+    setConfirmRequest({
+      title: `Delete design "${d.name}"?`,
+      body: `This permanently deletes the design and ${countLabel(renders, "render")}. This cannot be undone.`,
+      confirmLabel: "Delete design",
+      onConfirm: async () => {
+        try {
+          await deleteDesign(id);
+          await reload();
+        } catch (e) {
+          fail(e);
+        }
+      },
+    });
   };
 
   // ---- user presets (model + visualization config + additional prompt) -----
 
-  const handleSavePreset = () => {
-    const name = window.prompt("Name the preset", "My Preset");
-    if (name === null) return; // cancelled
+  const handleSavePreset = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     const preset: Preset = { name: trimmed, modelId, settings };
@@ -422,7 +547,7 @@ export default function App() {
   };
 
   const handleApplyPreset = (p: Preset) => {
-    setSettings({ ...DEFAULT_SETTINGS, ...p.settings });
+    applySettings({ ...DEFAULT_SETTINGS, ...p.settings });
     if (models.some((m) => m.id === p.modelId)) setModelId(p.modelId);
   };
 
@@ -454,6 +579,18 @@ export default function App() {
     setShowOriginal(false);
   }, [currentRev?.id]);
 
+  // Geometry ops transform the preview; region selections only work on the
+  // unrotated render, so turn the AI region tool off when geometry is edited.
+  useEffect(() => {
+    if (
+      editOps.rotate !== 0 ||
+      editOps.flipH ||
+      editOps.flipV ||
+      editOps.straighten !== 0
+    )
+      setRegionTool(false);
+  }, [editOps]);
+
   // Edit tab: model-free tools bake client-side, server stores the result
   const handleApplyEdit = async () => {
     if (busy || !activeViz || !currentRev?.image_url) return;
@@ -469,6 +606,10 @@ export default function App() {
     }
   };
 
+  // Edit is only available while the active design has a render to edit; on
+  // every other state the Visualize pane (with the Render CTA) stays visible.
+  const editTab = stageTab === "edit" && !!currentRev;
+
   // re-render the app (so shownBanner re-evaluates) whenever the header key changes
   const [, bumpKeyTick] = useReducer((x: number) => x + 1, 0);
   const shownBanner =
@@ -476,6 +617,24 @@ export default function App() {
     (!hasUserKey() && !serverKey
       ? "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server."
       : "");
+
+  // The last render's settings (revisions carry them in params; local edits
+  // and AI retouches do not, so walk back to the newest full render).
+  const lastRenderSettings = (() => {
+    for (let i = revisions.length - 1; i >= 0; i--) {
+      const s = revisions[i].params?.settings;
+      if (s && Object.keys(s).length > 0) return s;
+    }
+    if (activeViz?.settings && Object.keys(activeViz.settings).length > 0)
+      return activeViz.settings;
+    return null;
+  })();
+  const normalizeSettings = (s: Settings) =>
+    JSON.stringify({ ...DEFAULT_SETTINGS, ...s });
+  const settingsChangedSinceRender =
+    !!currentRev &&
+    normalizeSettings(settings) !==
+      normalizeSettings(lastRenderSettings ?? DEFAULT_SETTINGS);
 
   return (
     <div className="studio">
@@ -503,6 +662,10 @@ export default function App() {
           onNewProject={handleNewProject}
           onRenameProject={handleRenameProject}
           onUpload={handleUpload}
+          uploadError={uploadError}
+          uploading={uploading}
+          uploadNotice={uploadNotice}
+          addedDesignId={addedDesignId}
           onArchiveProject={handleArchiveProject}
           onDeleteProject={handleDeleteProject}
           onArchiveDesign={handleArchiveDesign}
@@ -513,6 +676,9 @@ export default function App() {
           <div className="stage-area">
           <CanvasStage
             projectId={projectId}
+            projectName={
+              projects.find((p) => p.id === projectId)?.name ?? null
+            }
             referenceUrl={activeDesign?.image_url ?? null}
             referenceName={activeDesign?.name ?? null}
             renderUrl={currentRev?.image_url ?? null}
@@ -521,7 +687,7 @@ export default function App() {
                 ? `${currentRev.label} · ${shortModel(currentRev.model ?? "model")}`
                 : null
             }
-            tab={stageTab}
+            tab={editTab ? "edit" : "render"}
             onTab={setStageTab}
             busy={busy}
             editOps={editOps}
@@ -530,13 +696,10 @@ export default function App() {
             shapeTool={shapeTool}
             onEditApply={runEdit}
             onUpload={handleUpload}
-            onCreateProject={() => {
-              const name = window.prompt(
-                "Name the new project",
-                "Untitled Project",
-              );
-              if (name === null) return; // cancelled
-              handleNewProject(name.trim() || "Untitled Project");
+            uploadError={uploadError}
+            uploading={uploading}
+            onCreateProject={(name) => {
+              void handleNewProject(name);
             }}
           />
           </div>
@@ -552,22 +715,24 @@ export default function App() {
           />
         </div>
 
-        <div className={stageTab === "edit" ? "pane-hidden" : "right-pane"}>
+        <div className={editTab ? "pane-hidden" : "right-pane"}>
           <VisualizePanel
+            key={designId ?? "none"}
             settings={settings}
-            onChange={setSettings}
+            onChange={applySettings}
             busy={busy}
             disabled={!activeDesign}
             engineName={model ? shortModel(model.id) : "…"}
             onRender={() => runRender()}
             elapsed={elapsed}
+            changedSinceRender={settingsChangedSinceRender}
             presets={presets}
             onSavePreset={handleSavePreset}
             onApplyPreset={handleApplyPreset}
             onDeletePreset={handleDeletePreset}
           />
         </div>
-        <div className={stageTab === "edit" ? "right-pane" : "pane-hidden"}>
+        <div className={editTab ? "right-pane" : "pane-hidden"}>
           <EditPanel
             ops={editOps}
             disabled={!currentRev}
@@ -595,6 +760,37 @@ export default function App() {
             </span>
           </div>
           <CompareView a={compare[0]} b={compare[1]} currentId={currentId} />
+        </Modal>
+      )}
+
+      {confirmRequest && (
+        <Modal
+          onClose={() => {
+            if (!confirmBusy) setConfirmRequest(null);
+          }}
+        >
+          <div className="confirm-dialog">
+            <h3>{confirmRequest.title}</h3>
+            <p className="dim">{confirmRequest.body}</p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-edit-cancel"
+                disabled={confirmBusy}
+                onClick={() => setConfirmRequest(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-modal-danger"
+                disabled={confirmBusy}
+                onClick={runConfirm}
+              >
+                {confirmBusy ? "Working…" : confirmRequest.confirmLabel}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

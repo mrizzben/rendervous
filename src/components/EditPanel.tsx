@@ -76,6 +76,10 @@ export default function EditPanel({
 }: EditPanelProps) {
   const dirty = isDirty(ops);
   const off = disabled || busy;
+  // AI region selections are drawn on the unrotated/unflipped render, so the
+  // region tools stay off while local geometry ops are non-identity.
+  const geometryEdited =
+    ops.rotate !== 0 || ops.flipH || ops.flipV || ops.straighten !== 0;
 
   const disp = (id: NumKey): string => {
     const v = ops[id];
@@ -188,8 +192,8 @@ export default function EditPanel({
             <button
               key={key}
               type="button"
-              className={`chip tool-with-label ${regionTool && shapeTool === key ? "active" : ""}`}
-              disabled={off}
+              className={`chip tool-with-label ${regionTool && !geometryEdited && shapeTool === key ? "active" : ""}`}
+              disabled={off || geometryEdited}
               onClick={() => onShapeTool(key)}
               title={title}
             >
@@ -198,12 +202,19 @@ export default function EditPanel({
             </button>
           ))}
         </div>
-        {regionTool && (
+        {geometryEdited ? (
           <div className="dim ctl-note">
-            Draw the shape on the stage, describe the change, press Apply edit —
-            the engine changes only that area. Click the active chip again to
-            stop selecting.
+            Region edits are disabled while Geometry (rotate, flip, straighten)
+            is active — reset it to select an area.
           </div>
+        ) : (
+          regionTool && (
+            <div className="dim ctl-note">
+              Draw the shape on the stage, describe the change, press Retouch
+              selection (AI) — the engine changes only that area. Click the active
+              chip again to stop selecting.
+            </div>
+          )
         )}
       </div>
 
@@ -237,7 +248,7 @@ export default function EditPanel({
           disabled={!dirty || off}
           onClick={onApply}
         >
-          {busy ? "Saving…" : "Apply edit"}
+          {busy ? "Saving…" : "Apply local edits"}
         </button>
         <div className="dim ctl-note">
           Applies to the current render and is stored as the next minor version

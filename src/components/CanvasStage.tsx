@@ -43,6 +43,7 @@ type DragMode =
 
 interface CanvasStageProps {
   projectId: number | null;
+  projectName: string | null;
   referenceUrl: string | null;
   referenceName: string | null;
   renderUrl: string | null;
@@ -56,14 +57,25 @@ interface CanvasStageProps {
   shapeTool: ShapeKind;
   onEditApply?: (edit: EditSpec) => void;
   onUpload: (f: File | null) => void;
-  onCreateProject: () => void;
+  uploadError?: string;
+  uploading?: boolean;
+  onCreateProject: (name: string) => void;
 }
 
 const clampf = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+const slugifyDownload = (...parts: (string | null | undefined)[]) =>
+  parts
+    .filter(Boolean)
+    .join("-")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "rendervous-render";
 const HANDLES: Corner[] = ["nw", "ne", "sw", "se"];
 
 export default function CanvasStage({
   projectId,
+  projectName,
   referenceUrl,
   referenceName,
   renderUrl,
@@ -77,15 +89,20 @@ export default function CanvasStage({
   shapeTool,
   onEditApply,
   onUpload,
+  uploadError,
+  uploading,
   onCreateProject,
 }: CanvasStageProps) {
   const { ref: wrapRef, set: setSplit } = useSplit<HTMLDivElement>();
   const compareMode = tab === "render";
+  const geometryEdited =
+    editOps.rotate !== 0 || editOps.flipH || editOps.flipV || editOps.straighten !== 0;
 
   // ---- Edit tab: drag a region box on the rendered result ----------------
   const [sel, setSel] = useState<Shape | null>(null);
   const [instruction, setInstruction] = useState("");
   const [imgLoaded, setImgLoaded] = useState(false); // recompute box once loaded
+  const [newProjName, setNewProjName] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const dragRef = useRef<DragMode | null>(null);
@@ -108,10 +125,11 @@ export default function CanvasStage({
     return () => window.removeEventListener("keydown", onKey);
   }, [compareMode]);
 
-  // region-select tool off or shape switched → drop any in-progress selection
+  // region-select tool off, shape switched, or local geometry applied → drop
+  // any in-progress selection so it can never sit misaligned on the preview
   useEffect(() => {
-    if (!regionTool) setSel(null);
-  }, [regionTool]);
+    if (!regionTool || geometryEdited) setSel(null);
+  }, [regionTool, geometryEdited]);
   useEffect(() => {
     setSel(null);
   }, [shapeTool]);
@@ -286,6 +304,13 @@ export default function CanvasStage({
     });
   };
 
+  const submitNewProject = () => {
+    const name = newProjName.trim();
+    if (!name) return;
+    onCreateProject(name);
+    setNewProjName("");
+  };
+
   const dropZone = (
     <div
       className="stage-empty"
@@ -302,9 +327,26 @@ export default function CanvasStage({
           </div>
           <h2>Start with a project</h2>
           <p>Create a project, then import your architectural design.</p>
-          <button className="btn-cta" onClick={onCreateProject}>
-            New project
-          </button>
+          <div className="new-proj-row stage-new-project">
+            <input
+              className="inp new-proj"
+              placeholder="new project…"
+              value={newProjName}
+              onChange={(e) => setNewProjName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitNewProject();
+              }}
+            />
+            <button
+              className="btn new-proj-add"
+              disabled={!newProjName.trim()}
+              title="Create project"
+              aria-label="Create project"
+              onClick={submitNewProject}
+            >
+              <PlusIcon size={14} />
+            </button>
+          </div>
         </>
       ) : (
         <>
@@ -313,25 +355,40 @@ export default function CanvasStage({
           </div>
           <h2>Import your design</h2>
           <p>Drop a SketchUp viewport, clay render or exported view.</p>
-          <label className="btn-cta file-cta">
-            Browse files
-            <input
-              type="file"
-              accept={ACCEPTED_TYPES}
-              style={{ display: "none" }}
-              onChange={(e) => {
-                onUpload(e.target.files?.[0] ?? null);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          {uploading ? (
+            <div className="btn-cta file-cta importing" role="status">
+              <span className="spinner" /> Importing…
+            </div>
+          ) : (
+            <label className="btn-cta file-cta">
+              Browse files
+              <input
+                type="file"
+                accept={ACCEPTED_TYPES}
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  onUpload(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
         </>
       )}
     </div>
   );
 
   if (!referenceUrl) {
-    return <main className="stage">{dropZone}</main>;
+    return (
+      <main className="stage">
+        {uploadError && (
+          <div className="stage-err" role="alert">
+            {uploadError}
+          </div>
+        )}
+        {dropZone}
+      </main>
+    );
   }
 
   // edit-tab internals for the JSX below (image geometry + form placement)
@@ -414,7 +471,7 @@ export default function CanvasStage({
             ref={previewRef}
             style={{ display: editPreviewOn ? "block" : "none" }}
           />
-          {regionTool && (
+          {regionTool && !geometryEdited && (
           <div
             className="edit-overlay"
             ref={overlayRef}
@@ -508,14 +565,17 @@ export default function CanvasStage({
                   value={instruction}
                   onChange={(e) => setInstruction(e.target.value)}
                 />
+                <div className="dim edit-form-note">
+                  Uses the render engine on the selected area only.
+                </div>
                 <div className="edit-form-row">
                   <button
                     type="button"
-                    className="btn-edit-apply"
+                    className="btn-retouch"
                     disabled={!instruction.trim() || busy}
                     onClick={applyRegion}
                   >
-                    {busy ? "Editing…" : "Apply edit"}
+                    {busy ? "Retouching…" : "Retouch selection (AI)"}
                   </button>
                   <button
                     type="button"
@@ -535,47 +595,55 @@ export default function CanvasStage({
           )}
         </div>
       )}
-      {(compareMode || renderUrl) && (
-        <div className="stage-topbar">
-          <div className="stage-bar-left">
-            {compareMode && <span className="cap-design">DESIGN</span>}
-            {renderUrl && (
-              <div className="stage-tabs">
-                <button
-                  type="button"
-                  className={`stage-tab ${compareMode ? "active" : ""}`}
-                  onClick={() => onTab("render")}
-                >
-                  Render
-                </button>
-                <button
-                  type="button"
-                  className={`stage-tab ${!compareMode ? "active" : ""}`}
-                  onClick={() => onTab("edit")}
-                >
-                  Edit
-                </button>
-              </div>
-            )}
+      <div className="stage-topbar">
+        <div className="stage-bar-left">
+          {compareMode && <span className="cap-design">DESIGN</span>}
+          <div className="stage-tabs">
+            <button
+              type="button"
+              className={`stage-tab ${compareMode ? "active" : ""}`}
+              onClick={() => onTab("render")}
+            >
+              Render
+            </button>
+            <button
+              type="button"
+              className={`stage-tab ${!compareMode ? "active" : ""}`}
+              disabled={!renderUrl}
+              title={!renderUrl ? "Render first" : undefined}
+              onClick={() => onTab("edit")}
+            >
+              Edit
+            </button>
           </div>
-          {renderUrl && (
-            <>
-              <span className="stage-bar-spacer" />
-              <a
-                className="btn-dl"
-                href={renderUrl}
-                download={`rendervous-${(renderLabel ?? "render").replace(/\s+/g, "-").toLowerCase()}.png`}
-                title="Download this render"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <DownloadIcon size={13} />
-                Download
-              </a>
-              <span className="cap-render" title={renderLabel ?? "RENDER"}>
-                {renderLabel ?? "RENDER"}
-              </span>
-            </>
-          )}
+        </div>
+        {renderUrl && (
+          <>
+            <span className="stage-bar-spacer" />
+            <a
+              className="btn-dl"
+              href={renderUrl}
+              download={`${slugifyDownload(projectName ?? "rendervous", renderLabel ?? "render")}.png`}
+              title="Download this render"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <DownloadIcon size={13} />
+              Download
+            </a>
+            <span className="cap-render" title={renderLabel ?? "RENDER"}>
+              {renderLabel ?? "RENDER"}
+            </span>
+          </>
+        )}
+      </div>
+      {uploadError && (
+        <div className="stage-err" role="alert">
+          {uploadError}
+        </div>
+      )}
+      {uploading && (
+        <div className="stage-importing" role="status">
+          <span className="spinner" /> Importing…
         </div>
       )}
       {compareMode && renderUrl && (

@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Settings } from "../api";
 import type { Preset } from "../options";
+import { PlusIcon } from "../icons";
 import {
   DEFAULT_SETTINGS,
   ENVIRONMENTS,
@@ -33,8 +34,9 @@ interface VisualizePanelProps {
   engineName: string;
   onRender: () => void;
   elapsed: number;
+  changedSinceRender: boolean;
   presets: Preset[];
-  onSavePreset: () => void;
+  onSavePreset: (name: string) => void;
   onApplyPreset: (p: Preset) => void;
   onDeletePreset: (name: string) => void;
 }
@@ -191,6 +193,7 @@ export default function VisualizePanel({
   engineName,
   onRender,
   elapsed,
+  changedSinceRender,
   presets,
   onSavePreset,
   onApplyPreset,
@@ -200,6 +203,27 @@ export default function VisualizePanel({
     settings.lighting as (typeof SUN_PRESET_IDS)[number],
   );
   const set = (patch: Partial<Settings>) => onChange({ ...settings, ...patch });
+  // Snapshot of the settings before "Reset render settings" so one click can
+  // undo it (the custom instruction is never touched by the reset anyway).
+  const [prevSettings, setPrevSettings] = useState<Settings | null>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const submitPreset = () => {
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    onSavePreset(trimmed);
+    setPresetName("");
+    setSavingPreset(false);
+  };
+  const resetRenderSettings = () => {
+    setPrevSettings(settings);
+    onChange({ ...DEFAULT_SETTINGS, custom_instruction: settings.custom_instruction });
+  };
+  const undoReset = () => {
+    if (!prevSettings) return;
+    onChange(prevSettings);
+    setPrevSettings(null);
+  };
 
   const sceneSummary = [
     settings.material === DEFAULT_SETTINGS.material
@@ -401,15 +425,45 @@ export default function VisualizePanel({
       {/* Saved presets: one click restores a stored model + config combo */}
       <div className="ctl">
         <div className="ctl-label">Presets</div>
+        {savingPreset && (
+          <div className="new-proj-row preset-save-row">
+            <input
+              className="inp new-proj"
+              placeholder="Preset name…"
+              autoFocus
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitPreset();
+                if (e.key === "Escape") {
+                  setPresetName("");
+                  setSavingPreset(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn new-proj-add"
+              disabled={!presetName.trim()}
+              title="Save preset"
+              aria-label="Save preset"
+              onClick={submitPreset}
+            >
+              <PlusIcon size={14} />
+            </button>
+          </div>
+        )}
         <div className="chips">
-          <button
-            type="button"
-            className="chip preset-save"
-            onClick={onSavePreset}
-            disabled={busy}
-          >
-            + Save
-          </button>
+          {!savingPreset && (
+            <button
+              type="button"
+              className="chip preset-save"
+              onClick={() => setSavingPreset(true)}
+              disabled={busy}
+            >
+              + Save
+            </button>
+          )}
           {presets.map((p) => (
             <span key={p.name} className="chip preset-chip">
               <button
@@ -435,15 +489,25 @@ export default function VisualizePanel({
       <button
         type="button"
         className="reset-btn"
-        onClick={() => onChange(DEFAULT_SETTINGS)}
+        onClick={resetRenderSettings}
       >
-        Reset all configs to default
+        Reset render settings
       </button>
+      {prevSettings && (
+        <button type="button" className="reset-btn reset-undo" onClick={undoReset}>
+          Undo reset
+        </button>
+      )}
 
       </div>
 
       {/* Render stays pinned below the scrolling controls */}
       <div className="render-footer">
+        {changedSinceRender && (
+          <div className="render-dirty-note">
+            Settings changed since the last render
+          </div>
+        )}
         <button
           className="btn-render"
           onClick={onRender}

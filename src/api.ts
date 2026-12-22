@@ -33,6 +33,7 @@ export interface Job {
     cfg: number;
     denoise: number;
     seed: number;
+    settings?: Settings;
   };
   created_at?: string;
 }
