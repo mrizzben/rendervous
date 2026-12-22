@@ -331,16 +331,7 @@ export default function CanvasStage({
   );
 
   if (!referenceUrl) {
-    return (
-      <main className="stage">
-        {projectId == null ? null : (
-          <div className="dropwarn">
-            Drop an image anywhere on the stage to import it.
-          </div>
-        )}
-        {dropZone}
-      </main>
-    );
+    return <main className="stage">{dropZone}</main>;
   }
 
   // edit-tab internals for the JSX below (image geometry + form placement)
@@ -544,42 +535,49 @@ export default function CanvasStage({
           )}
         </div>
       )}
-      {renderUrl && (
-        <div className="stage-tabs">
-          <button
-            type="button"
-            className={`stage-tab ${compareMode ? "active" : ""}`}
-            onClick={() => onTab("render")}
-          >
-            Render
-          </button>
-          <button
-            type="button"
-            className={`stage-tab ${!compareMode ? "active" : ""}`}
-            onClick={() => onTab("edit")}
-          >
-            Edit
-          </button>
+      {(compareMode || renderUrl) && (
+        <div className="stage-topbar">
+          <div className="stage-bar-left">
+            {compareMode && <span className="cap-design">DESIGN</span>}
+            {renderUrl && (
+              <div className="stage-tabs">
+                <button
+                  type="button"
+                  className={`stage-tab ${compareMode ? "active" : ""}`}
+                  onClick={() => onTab("render")}
+                >
+                  Render
+                </button>
+                <button
+                  type="button"
+                  className={`stage-tab ${!compareMode ? "active" : ""}`}
+                  onClick={() => onTab("edit")}
+                >
+                  Edit
+                </button>
+              </div>
+            )}
+          </div>
+          {renderUrl && (
+            <>
+              <span className="stage-bar-spacer" />
+              <a
+                className="btn-dl"
+                href={renderUrl}
+                download={`rendervous-${(renderLabel ?? "render").replace(/\s+/g, "-").toLowerCase()}.png`}
+                title="Download this render"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <DownloadIcon size={13} />
+                Download
+              </a>
+              <span className="cap-render" title={renderLabel ?? "RENDER"}>
+                {renderLabel ?? "RENDER"}
+              </span>
+            </>
+          )}
         </div>
       )}
-      <div className="stage-caption">
-        {compareMode && <span className="cap-design">DESIGN</span>}
-        {renderUrl && (
-          <span className="cap-right">
-            <a
-              className="btn-dl"
-              href={renderUrl}
-              download={`rendervous-${(renderLabel ?? "render").replace(/\s+/g, "-").toLowerCase()}.png`}
-              title="Download this render"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <DownloadIcon size={13} />
-              Download
-            </a>
-            <span className="cap-render">{renderLabel ?? "RENDER"}</span>
-          </span>
-        )}
-      </div>
       {compareMode && renderUrl && (
         <div className="stage-hint">
           <GripIcon size={11} /> drag to compare design vs render
