@@ -541,6 +541,58 @@ export function shortModel(id: string): string {
   return slash >= 0 ? id.slice(slash + 1) : id;
 }
 
+export interface ErrorInfo {
+  text: string;
+  keyFix?: boolean;
+  retryable?: boolean;
+}
+
+/** Translate raw HTTP/provider failures into plain language plus recovery. */
+export function describeError(e: unknown): ErrorInfo {
+  const raw = e instanceof Error ? e.message : String(e);
+  const match = raw.match(/^(?:OpenRouter error\s+)?(\d{3})\b/i);
+  const status = match ? Number(match[1]) : 0;
+  if (status === 401 || /\b401\b/.test(raw)) {
+    return {
+      text: "Your OpenRouter key was rejected — check or clear it in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 402 || /\b402\b/.test(raw)) {
+    return {
+      text: "OpenRouter reports insufficient credit for this key — add credit or switch keys in the header.",
+      keyFix: true,
+    };
+  }
+  if (status === 429 || /\b429\b/.test(raw)) {
+    return {
+      text: "OpenRouter rate-limited this request — wait a moment and try again.",
+      retryable: true,
+    };
+  }
+  if (status >= 500) {
+    return {
+      text: `The render service hit a server error (${status}) — try again in a moment.`,
+      retryable: true,
+    };
+  }
+  if (/timed out/i.test(raw)) {
+    return {
+      text: "The render timed out — the job may still finish; check the filmstrip later.",
+    };
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+    return {
+      text: "Could not reach the render service — check your connection and try again.",
+      retryable: true,
+    };
+  }
+  if (status === 400) {
+    return { text: `The request was rejected: ${raw.replace(/^400\s*/, "")}` };
+  }
+  return { text: raw };
+}
+
 export function fmtDate(iso: string): string {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? iso : d.toLocaleString();

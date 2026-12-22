@@ -246,11 +246,52 @@ textarea:focus {
 
 .banner-error {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   background: #2a1419;
   border-bottom: 1px solid #5c2631;
   color: #ffb4bb;
   padding: 8px 18px;
   font-size: 12.5px;
+}
+.banner-error.info {
+  background: #12211d;
+  border-bottom-color: #1f4a3d;
+  color: #9fe8d4;
+}
+.banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.banner-btn {
+  background: #1d2128;
+  border: 1px solid #2c323c;
+  border-radius: 5px;
+  padding: 3px 9px;
+  color: #edf0f4;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.banner-btn:hover {
+  border-color: #63e6be;
+  color: #fff;
+}
+.banner-close {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.banner-close:hover {
+  opacity: 1;
 }
 
 /* ---------- studio body ---------- */

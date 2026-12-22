@@ -14,6 +14,7 @@ import {
   deleteDesign,
   deleteProject,
   deleteRevision,
+  describeError,
   generate,
   getHealth,
   getJob,
@@ -56,6 +57,13 @@ const RECOMMENDED_ID = "google/gemini-3.1-flash-image";
 const PAID_CONFIRM_KEY = "rendervous_skip_paid_confirm";
 const LAST_RENDER_MS_KEY = "rendervous_last_render_ms";
 
+interface BannerState {
+  text: string;
+  keyFix?: boolean;
+  retry?: () => void;
+  info?: boolean;
+}
+
 function fmtDuration(ms: number): string {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
@@ -68,7 +76,9 @@ export default function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
   const [serverKey, setServerKey] = useState(false);
-  const [banner, setBanner] = useState("");
+  const [banner, setBanner] = useState<BannerState | null>(null);
+  const [focusKeyRequest, setFocusKeyRequest] = useState(0);
+  const [keyNoticeDismissed, setKeyNoticeDismissed] = useState(false);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -181,9 +191,15 @@ export default function App() {
     return () => clearInterval(iv);
   }, [busy]);
 
-  // one shared catch: show the error message in the banner
-  const fail = (e: unknown) =>
-    setBanner(e instanceof Error ? e.message : String(e));
+  // one shared catch: map failures to plain language + recovery in the banner
+  const fail = (e: unknown, retry?: () => void) => {
+    const info = describeError(e);
+    setBanner({
+      text: info.text,
+      keyFix: info.keyFix,
+      retry: info.retryable ? retry : undefined,
+    });
+  };
 
   const loadProject = async (id: number) => {
     setProjectId(id);
@@ -233,7 +249,7 @@ export default function App() {
 
   const handleUpload = async (file: File | null) => {
     if (!file || projectId == null) return;
-    setBanner("");
+    setBanner(null);
     try {
       const isFirst = designs.length === 0;
       const [d, dims] = await Promise.all([
@@ -256,23 +272,28 @@ export default function App() {
   const requestRender = (parentOverride?: number) => {
     if (busy) return;
     if (!model) {
-      setBanner("No render engine selected — pick one in the header.");
+      setBanner({
+        text: "No render engine selected — pick one in the header.",
+      });
       return;
     }
     if (!activeDesign) {
-      setBanner("Import a design first.");
+      setBanner({ text: "Import a design first." });
       return;
     }
     // Branch always confirms its paid consequence; a plain render only asks
     // until the user ticks "don't ask again".
-    if (parentOverride != null || !skipPaidConfirm) {
+    if (parentOverride !== undefined || !skipPaidConfirm) {
       const parent =
-        parentOverride != null
-          ? revisions.find((r) => r.id === parentOverride)
-          : null;
+        parentOverride === undefined
+          ? null
+          : revisions.find((r) => r.id === parentOverride) ?? null;
       setConfirmPaid({
         parentId: parentOverride,
-        parentLabel: parentOverride != null ? parent?.label ?? `#${parentOverride}` : undefined,
+        parentLabel:
+          parentOverride === undefined
+            ? undefined
+            : parent?.label ?? `#${parentOverride}`,
       });
       return;
     }
@@ -282,14 +303,16 @@ export default function App() {
   const runRender = async (parentOverride?: number) => {
     if (busy) return;
     if (!model) {
-      setBanner("No render engine selected — pick one in the header.");
+      setBanner({
+        text: "No render engine selected — pick one in the header.",
+      });
       return;
     }
     if (!activeDesign) {
-      setBanner("Import a design first.");
+      setBanner({ text: "Import a design first." });
       return;
     }
-    setBanner("");
+    setBanner(null);
     setBusy(true);
     setCancelling(false);
     setJobStage("Starting…");
@@ -323,8 +346,9 @@ export default function App() {
           },
         },
       );
+      const retry = () => requestRender(parentOverride);
       if (out.status === "failed") {
-        setBanner(out.error || "Render failed.");
+        fail(out.error || "Render failed.", retry);
       } else {
         const ms = Date.now() - t0;
         setLastRenderMs(ms);
@@ -333,11 +357,12 @@ export default function App() {
       await reload();
     } catch (e) {
       if (e instanceof RenderCancelledError) {
-        setBanner(
-          "Render cancelled — job may still finish; check the filmstrip later.",
-        );
+        setBanner({
+          text: "Render cancelled — job may still finish; check the filmstrip later.",
+          info: true,
+        });
       } else {
-        fail(e);
+        fail(e, () => requestRender(parentOverride));
       }
     } finally {
       cancelRef.current = null;
@@ -356,7 +381,7 @@ export default function App() {
   const runEdit = async (edit: EditSpec) => {
     if (busy || !model || !activeDesign || !activeViz || !currentRev?.image_url)
     return;
-    setBanner("");
+    setBanner(null);
     setBusy(true);
     try {
       // the edit source is the CURRENT RENDER, fed back as the img2img input
@@ -375,11 +400,11 @@ export default function App() {
         2000,
       );
       if (out.status === "failed") {
-        setBanner(out.error || "Edit failed.");
+        fail(out.error || "Edit failed.", () => void runEdit(edit));
       }
       await reload();
     } catch (e) {
-      fail(e);
+      fail(e, () => void runEdit(edit));
     } finally {
       setBusy(false);
     }
@@ -560,11 +585,14 @@ export default function App() {
 
   // re-render the app (so shownBanner re-evaluates) whenever the header key changes
   const [, bumpKeyTick] = useReducer((x: number) => x + 1, 0);
-  const shownBanner =
+  const shownBanner: BannerState | null =
     banner ||
-    (!hasUserKey() && !serverKey
-      ? "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server."
-      : "");
+    (!hasUserKey() && !serverKey && !keyNoticeDismissed
+      ? {
+          text: "No API key configured — paste yours in the header or set OPENROUTER_API_KEY on the server.",
+          keyFix: true,
+        }
+      : null);
 
   return (
     <div className="studio">
@@ -574,9 +602,54 @@ export default function App() {
         onModelChange={setModelId}
         serverKey={serverKey}
         onKeyChange={bumpKeyTick}
+        focusKeyRequest={focusKeyRequest}
       />
 
-      {shownBanner && <div className="banner-error">{shownBanner}</div>}
+      {shownBanner && (
+        <div
+          className={`banner-error ${shownBanner.info ? "info" : ""}`}
+          role={shownBanner.info ? "status" : "alert"}
+        >
+          <span>{shownBanner.text}</span>
+          <div className="banner-actions">
+            {shownBanner.keyFix && (
+              <button
+                type="button"
+                className="banner-btn"
+                onClick={() => setFocusKeyRequest((n) => n + 1)}
+                title="Focus the OpenRouter key field in the header"
+              >
+                Check key
+              </button>
+            )}
+            {shownBanner.retry && (
+              <button
+                type="button"
+                className="banner-btn"
+                onClick={() => {
+                  const retry = shownBanner.retry;
+                  setBanner(null);
+                  retry?.();
+                }}
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              className="banner-close"
+              aria-label="Dismiss message"
+              title="Dismiss"
+              onClick={() => {
+                setBanner(null);
+                setKeyNoticeDismissed(true);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="studio-body">
         <LeftRail
@@ -661,9 +734,9 @@ export default function App() {
             cancelling={cancelling}
             onCancel={cancelRender}
             durationHint={
-              lastRenderMs != null
-                ? `Last render took ${fmtDuration(lastRenderMs)}`
-                : ""
+              lastRenderMs === null
+                ? ""
+                : `Last render took ${fmtDuration(lastRenderMs)}`
             }
             presets={presets}
             onSavePreset={handleSavePreset}
