@@ -65,7 +65,12 @@ export default function PromptPanel({
         onPointerUp={end}
         onPointerCancel={end}
       >
-        <span className="rail-title">What should change?</span>
+        <span className="rail-title">Additional direction</span>
+        {min && value.trim() && (
+          <span className="dim pf-set" title={value.trim()}>
+            notes set
+          </span>
+        )}
         <button
           type="button"
           className="pf-min"
@@ -80,7 +85,8 @@ export default function PromptPanel({
         <div className="pf-body">
           <textarea
             className="inp detail-inp"
-            placeholder="e.g. Make the facade exposed concrete · dark teak floor · overcast sky"
+            aria-label="Additional direction"
+            placeholder="e.g. warmer interior glow, overcast sky — details stay as designed"
             value={value}
             onChange={(e) => onChange(e.target.value)}
           />

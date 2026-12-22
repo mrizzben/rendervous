@@ -325,7 +325,7 @@ export default function LeftRail({
                     type="button"
                     role="menuitem"
                     className="danger"
-                    title="Delete this project, its designs and renders permanently"
+                    title="Delete this project, its designs and revisions permanently"
                     onClick={() => {
                       setMenuOpen(false);
                       onDeleteProject(projectId!);
@@ -423,7 +423,12 @@ export default function LeftRail({
                 : "No designs in this project yet."}
           </div>
         )}
-        {shownDesigns.map((d) => (
+        {shownDesigns.map((d) => {
+          const revisions = d.visualizations.reduce(
+            (sum, v) => sum + v.revisions.length,
+            0,
+          );
+          return (
           <div
             key={d.id}
             data-design-id={d.id}
@@ -432,6 +437,7 @@ export default function LeftRail({
             } ${renamingDesignId === d.id ? "renaming" : ""}`}
             role="button"
             tabIndex={0}
+            aria-current={d.id === designId ? "true" : undefined}
             onClick={() => onDesign(d.id)}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
@@ -468,11 +474,7 @@ export default function LeftRail({
                 <>
                   <strong title={d.name}>{d.name}</strong>
                   <small title={fmtDate(d.created_at)}>
-                    {(d.visualizations[0]?.revisions.length ?? 0) > 0
-                      ? `${d.visualizations[0].revisions.length} render${
-                          d.visualizations[0].revisions.length === 1 ? "" : "s"
-                        } · `
-                      : ""}
+                    {revisions} revision{revisions === 1 ? "" : "s"} ·{" "}
                     {fmtDay(d.created_at)}
                   </small>
                 </>
@@ -514,8 +516,8 @@ export default function LeftRail({
               </button>
               <button
                 className="rail-mini icon-only danger"
-                aria-label="Delete this design and its renders permanently"
-                title="Delete this design and its renders permanently"
+                aria-label="Delete this design and its revisions permanently"
+                title="Delete this design and its revisions permanently"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteDesign(d.id);
@@ -525,7 +527,8 @@ export default function LeftRail({
               </button>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {hasArchived && (

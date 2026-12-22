@@ -698,7 +698,7 @@ export default function App() {
             renderUrl={currentRev?.image_url ?? null}
             renderLabel={
               currentRev
-                ? `${currentRev.label} · ${shortModel(currentRev.model ?? "model")}`
+                ? `${currentRev.label} · ${shortModel(currentRev.model ?? "unknown engine")}`
                 : null
             }
             tab={editTab ? "edit" : "render"}
@@ -753,6 +753,7 @@ export default function App() {
         <div className={editTab ? "right-pane" : "pane-hidden"}>
           <EditPanel
             ops={editOps}
+            showOriginal={showOriginal}
             disabled={!currentRev}
             busy={busy}
             regionTool={regionTool}
@@ -767,7 +768,10 @@ export default function App() {
       </div>
 
       {compare && (
-        <Modal onClose={() => setCompareIds([])}>
+        <Modal
+          onClose={() => setCompareIds([])}
+          ariaLabel={`Compare ${compare[0].label} and ${compare[1].label}`}
+        >
           <div className="cmp-head">
             <span>
               {compare[0].label} vs {compare[1].label}

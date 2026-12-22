@@ -16,6 +16,7 @@ import { isDirty } from "../lib/imageEdit";
  *  upstream (App) which stores the result as a new minor revision. */
 interface EditPanelProps {
   ops: EditOps;
+  showOriginal: boolean;
   disabled: boolean; // no current render to edit
   busy: boolean;
   regionTool: boolean; // AI region-select tool active on the stage
@@ -64,6 +65,7 @@ const REGION_TOOLS = [
 
 export default function EditPanel({
   ops,
+  showOriginal,
   disabled,
   busy,
   regionTool,
@@ -92,7 +94,7 @@ export default function EditPanel({
     <aside className="controls edit-panel">
       <div className="ctl-head">
         <span className="rail-title">Edit</span>
-        <span className="dim">model-free · instant</span>
+        <span className="dim">engine-free · instant</span>
       </div>
 
       <div className="dim ctl-note">
@@ -121,7 +123,10 @@ export default function EditPanel({
                   <span className="fid-val">{disp(id)}</span>
                 </div>
                 <input
+                  id={`edit-${id}`}
                   type="range"
+                  aria-label={s.label}
+                  aria-valuetext={disp(id)}
                   min={s.min}
                   max={s.max}
                   value={ops[id]}
@@ -163,6 +168,7 @@ export default function EditPanel({
                 <button
                   type="button"
                   className={`chip tool-with-label ${ops.flipH ? "active" : ""}`}
+                  aria-pressed={ops.flipH}
                   disabled={off}
                   onClick={() => onChange({ flipH: !ops.flipH })}
                 >
@@ -172,6 +178,7 @@ export default function EditPanel({
                 <button
                   type="button"
                   className={`chip tool-with-label ${ops.flipV ? "active" : ""}`}
+                  aria-pressed={ops.flipV}
                   disabled={off}
                   onClick={() => onChange({ flipV: !ops.flipV })}
                 >
@@ -193,6 +200,7 @@ export default function EditPanel({
               key={key}
               type="button"
               className={`chip tool-with-label ${regionTool && !geometryEdited && shapeTool === key ? "active" : ""}`}
+              aria-pressed={regionTool && !geometryEdited && shapeTool === key}
               disabled={off || geometryEdited}
               onClick={() => onShapeTool(key)}
               title={title}
@@ -223,15 +231,12 @@ export default function EditPanel({
           <button
             type="button"
             className="btn-edit-cancel"
+            aria-pressed={showOriginal}
             disabled={!dirty || off}
-            onPointerDown={(e) => {
-              if (e.button === 0) onHoldOriginal(true);
-            }}
-            onPointerUp={() => onHoldOriginal(false)}
-            onPointerLeave={() => onHoldOriginal(false)}
-            title="Hold to preview the original render on the stage"
+            onClick={() => onHoldOriginal(!showOriginal)}
+            title="Preview the original render on the stage"
           >
-            Hold&nbsp;original
+            Show&nbsp;original
           </button>
           <button
             type="button"
@@ -251,8 +256,8 @@ export default function EditPanel({
           {busy ? "Saving…" : "Apply local edits"}
         </button>
         <div className="dim ctl-note">
-          Applies to the current render and is stored as the next minor version
-          (v2 → v2.1) — instant, no engine cost.
+          Applies to the current render and is saved as a new revision —
+          instant, no engine cost.
         </div>
       </div>
     </aside>
