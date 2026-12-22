@@ -584,6 +584,18 @@ export default function App() {
     setShowOriginal(false);
   }, [currentRev?.id]);
 
+  // Geometry ops transform the preview; region selections only work on the
+  // unrotated render, so turn the AI region tool off when geometry is edited.
+  useEffect(() => {
+    if (
+      editOps.rotate !== 0 ||
+      editOps.flipH ||
+      editOps.flipV ||
+      editOps.straighten !== 0
+    )
+      setRegionTool(false);
+  }, [editOps]);
+
   // Edit tab: model-free tools bake client-side, server stores the result
   const handleApplyEdit = async () => {
     if (busy || !activeViz || !currentRev?.image_url) return;
@@ -666,6 +678,9 @@ export default function App() {
           <div className="stage-area">
           <CanvasStage
             projectId={projectId}
+            projectName={
+              projects.find((p) => p.id === projectId)?.name ?? null
+            }
             referenceUrl={activeDesign?.image_url ?? null}
             referenceName={activeDesign?.name ?? null}
             renderUrl={currentRev?.image_url ?? null}

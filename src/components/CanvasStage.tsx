@@ -43,6 +43,7 @@ type DragMode =
 
 interface CanvasStageProps {
   projectId: number | null;
+  projectName: string | null;
   referenceUrl: string | null;
   referenceName: string | null;
   renderUrl: string | null;
@@ -62,10 +63,19 @@ interface CanvasStageProps {
 }
 
 const clampf = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+const slugifyDownload = (...parts: (string | null | undefined)[]) =>
+  parts
+    .filter(Boolean)
+    .join("-")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "rendervous-render";
 const HANDLES: Corner[] = ["nw", "ne", "sw", "se"];
 
 export default function CanvasStage({
   projectId,
+  projectName,
   referenceUrl,
   referenceName,
   renderUrl,
@@ -85,6 +95,8 @@ export default function CanvasStage({
 }: CanvasStageProps) {
   const { ref: wrapRef, set: setSplit } = useSplit<HTMLDivElement>();
   const compareMode = tab === "render";
+  const geometryEdited =
+    editOps.rotate !== 0 || editOps.flipH || editOps.flipV || editOps.straighten !== 0;
 
   // ---- Edit tab: drag a region box on the rendered result ----------------
   const [sel, setSel] = useState<Shape | null>(null);
@@ -113,10 +125,11 @@ export default function CanvasStage({
     return () => window.removeEventListener("keydown", onKey);
   }, [compareMode]);
 
-  // region-select tool off or shape switched → drop any in-progress selection
+  // region-select tool off, shape switched, or local geometry applied → drop
+  // any in-progress selection so it can never sit misaligned on the preview
   useEffect(() => {
-    if (!regionTool) setSel(null);
-  }, [regionTool]);
+    if (!regionTool || geometryEdited) setSel(null);
+  }, [regionTool, geometryEdited]);
   useEffect(() => {
     setSel(null);
   }, [shapeTool]);
@@ -463,7 +476,7 @@ export default function CanvasStage({
             ref={previewRef}
             style={{ display: editPreviewOn ? "block" : "none" }}
           />
-          {regionTool && (
+          {regionTool && !geometryEdited && (
           <div
             className="edit-overlay"
             ref={overlayRef}
@@ -622,7 +635,7 @@ export default function CanvasStage({
             <a
               className="btn-dl"
               href={renderUrl}
-              download={`rendervous-${(renderLabel ?? "render").replace(/\s+/g, "-").toLowerCase()}.png`}
+              download={`${slugifyDownload(projectName ?? "rendervous", renderLabel ?? "render")}.png`}
               title="Download this render"
               onClick={(e) => e.stopPropagation()}
             >
