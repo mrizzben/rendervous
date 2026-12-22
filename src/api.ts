@@ -472,21 +472,42 @@ export function fmtPrice(
   usd: number | string | null | undefined,
   unit?: PriceUnit | null,
 ): string {
-  if (usd == null) return "—";
+  if (usd == null) return "price not listed";
   const n = Number(usd);
-  if (Number.isNaN(n)) return "—";
+  if (Number.isNaN(n)) return "price not listed";
   // Display in the same unit OpenRouter uses on its models page: per image,
   // per megapixel, or per million tokens. Trailing zeros stripped (like the
   // site, which shows "$0.03 per image", not "$0.030").
-  const trim = (x: number) => String(Number(x.toFixed(4)));
   switch (unit) {
     case "megapixel":
-      return `$${trim(n)}/MP`;
-    case "token":
-      return `$${n * 1e6 >= 100 ? (n * 1e6).toFixed(0) : trim(n * 1e6)}/M tok`;
+      return `$${trimUsd(n)} per megapixel`;
+    case "token": {
+      const perM = n * 1e6;
+      return `$${perM >= 100 ? perM.toFixed(0) : trimUsd(perM)} per million output tokens`;
+    }
     default: // "image" (or unknown) — per image
-      return `$${trim(n)}/img`;
+      return `$${trimUsd(n)} per image`;
   }
+}
+
+function trimUsd(n: number): string {
+  return String(Number(n.toFixed(4)));
+}
+
+/** Provider's human name when the catalog supplies one, else the short slug. */
+export function modelName(m: { id: string; name?: string | null }): string {
+  const name = m.name?.trim();
+  return name || shortModel(m.id);
+}
+
+/** Per-render price only when the model is billed per image; otherwise the
+ *  listed unit verbatim (never invent a per-render amount). */
+export function renderCostLabel(m: ModelInfo | null): string {
+  if (!m || m.price_usd == null) return "Cost not listed";
+  if (m.price_unit === "image") {
+    return `$${trimUsd(Number(m.price_usd))} per render`;
+  }
+  return fmtPrice(m.price_usd, m.price_unit);
 }
 
 export function shortModel(id: string): string {
