@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Design, ProjectSummary } from "../api";
-import { ACCEPTED_LIST, ACCEPTED_TYPES, MAX_UPLOAD_MB } from "../api";
+import { ACCEPTED_TYPES } from "../api";
 import {
   ArchiveIcon,
   PencilIcon,
@@ -18,7 +18,8 @@ interface LeftRailProps {
   onDesign: (id: number) => void;
   onNewProject: (name: string) => void;
   onRenameProject: (id: number, name: string) => void;
-  onUpload: (file: File) => void;
+  onUpload: (file: File | null) => void;
+  uploadError: string;
   onArchiveProject: (id: number) => void;
   onDeleteProject: (id: number) => void;
   onArchiveDesign: (id: number, archived: boolean) => void;
@@ -35,6 +36,7 @@ export default function LeftRail({
   onNewProject,
   onRenameProject,
   onUpload,
+  uploadError,
   onArchiveProject,
   onDeleteProject,
   onArchiveDesign,
@@ -43,23 +45,8 @@ export default function LeftRail({
   const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
-  const [err, setErr] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  const pickFile = (f: File | undefined | null) => {
-    setErr("");
-    if (!f) return;
-    if (!ACCEPTED_LIST.includes(f.type)) {
-      setErr("Only JPEG, PNG or WebP images.");
-      return;
-    }
-    if (f.size > MAX_UPLOAD_MB * 1024 * 1024) {
-      setErr(`Image is too large — the max file size is ${MAX_UPLOAD_MB} MB.`);
-      return;
-    }
-    onUpload(f);
-  };
 
   const activeProject = projects.find((p) => p.id === projectId) ?? null;
   const commitRename = () => {
@@ -189,7 +176,7 @@ export default function LeftRail({
         <PlusIcon size={15} />
         <span>Import design</span>
       </button>
-      {err && <div className="rail-err">{err}</div>}
+      {uploadError && <div className="rail-err">{uploadError}</div>}
 
       <div className="rail-list">
         {shownDesigns.length === 0 && (
@@ -283,7 +270,7 @@ export default function LeftRail({
         accept={ACCEPTED_TYPES}
         style={{ display: "none" }}
         onChange={(e) => {
-          pickFile(e.target.files?.[0]);
+          onUpload(e.target.files?.[0] ?? null);
           e.target.value = "";
         }}
       />

@@ -56,6 +56,7 @@ interface CanvasStageProps {
   shapeTool: ShapeKind;
   onEditApply?: (edit: EditSpec) => void;
   onUpload: (f: File | null) => void;
+  uploadError?: string;
   onCreateProject: () => void;
 }
 
@@ -77,6 +78,7 @@ export default function CanvasStage({
   shapeTool,
   onEditApply,
   onUpload,
+  uploadError,
   onCreateProject,
 }: CanvasStageProps) {
   const { ref: wrapRef, set: setSplit } = useSplit<HTMLDivElement>();
@@ -338,6 +340,11 @@ export default function CanvasStage({
             Drop an image anywhere on the stage to import it.
           </div>
         )}
+        {uploadError && (
+          <div className="stage-err" role="alert">
+            {uploadError}
+          </div>
+        )}
         {dropZone}
       </main>
     );
@@ -565,6 +572,11 @@ export default function CanvasStage({
           Edit
         </button>
       </div>
+      {uploadError && (
+        <div className="stage-err" role="alert">
+          {uploadError}
+        </div>
+      )}
       <div className="stage-caption">
         {compareMode && <span className="cap-design">DESIGN</span>}
         {renderUrl && (

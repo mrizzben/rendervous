@@ -9,6 +9,8 @@ import type {
   AspectRatio,
 } from "./api";
 import {
+  ACCEPTED_LIST,
+  MAX_UPLOAD_MB,
   createProject,
   createVisualization,
   deleteDesign,
@@ -58,6 +60,7 @@ export default function App() {
   const [modelId, setModelId] = useState<string>(RECOMMENDED_ID);
   const [serverKey, setServerKey] = useState(false);
   const [banner, setBanner] = useState("");
+  const [uploadError, setUploadError] = useState("");
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<number | null>(null);
@@ -189,6 +192,7 @@ export default function App() {
   const loadProject = async (id: number) => {
     setProjectId(id);
     setDesignId(null);
+    setUploadError("");
     try {
       const d = await getProject(id);
       setDesigns(d.designs);
@@ -235,6 +239,16 @@ export default function App() {
   const handleUpload = async (file: File | null) => {
     if (!file || projectId == null) return;
     setBanner("");
+    setUploadError("");
+    // Shared validation for the rail picker and stage drop/browse.
+    if (!ACCEPTED_LIST.includes(file.type)) {
+      setUploadError("Only JPEG, PNG or WebP images.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setUploadError(`Image is too large — the max file size is ${MAX_UPLOAD_MB} MB.`);
+      return;
+    }
     try {
       const isFirst = designs.length === 0;
       const [d, dims] = await Promise.all([
@@ -553,6 +567,7 @@ export default function App() {
           onNewProject={handleNewProject}
           onRenameProject={handleRenameProject}
           onUpload={handleUpload}
+          uploadError={uploadError}
           onArchiveProject={handleArchiveProject}
           onDeleteProject={handleDeleteProject}
           onArchiveDesign={handleArchiveDesign}
@@ -580,6 +595,7 @@ export default function App() {
             shapeTool={shapeTool}
             onEditApply={runEdit}
             onUpload={handleUpload}
+            uploadError={uploadError}
             onCreateProject={() => {
               const name = window.prompt(
                 "Name the new project",
