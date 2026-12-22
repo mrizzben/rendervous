@@ -182,7 +182,10 @@ def get_project_summary(project_id: int):
                 "SELECT p.id, p.name, p.created_at, p.archived,"
                 " (SELECT COUNT(*) FROM designs d WHERE d.project_id=p.id) AS design_count,"
                 " (SELECT COUNT(*) FROM visualizations v"
-                "   JOIN designs d2 ON d2.id=v.design_id WHERE d2.project_id=p.id) AS visualization_count"
+                "   JOIN designs d2 ON d2.id=v.design_id WHERE d2.project_id=p.id) AS visualization_count,"
+                " (SELECT COUNT(*) FROM revisions r"
+                "   JOIN visualizations v3 ON v3.id=r.visualization_id"
+                "   JOIN designs d3 ON d3.id=v3.design_id WHERE d3.project_id=p.id) AS render_count"
                 " FROM projects p WHERE p.id=?",
                 (project_id,),
             )
@@ -199,7 +202,10 @@ def list_projects(include_archived: bool = False):
                 "SELECT p.id, p.name, p.created_at, p.archived,"
                 " (SELECT COUNT(*) FROM designs d WHERE d.project_id=p.id) AS design_count,"
                 " (SELECT COUNT(*) FROM visualizations v"
-                "   JOIN designs d2 ON d2.id=v.design_id WHERE d2.project_id=p.id) AS visualization_count"
+                "   JOIN designs d2 ON d2.id=v.design_id WHERE d2.project_id=p.id) AS visualization_count,"
+                " (SELECT COUNT(*) FROM revisions r"
+                "   JOIN visualizations v3 ON v3.id=r.visualization_id"
+                "   JOIN designs d3 ON d3.id=v3.design_id WHERE d3.project_id=p.id) AS render_count"
                 " FROM projects p"
                 " WHERE p.archived = 0 OR ? = 1"
                 " ORDER BY p.archived ASC, p.created_at DESC",
@@ -254,6 +260,15 @@ def create_design(project_id: int, name: str, image_path: str) -> int:
         conn().commit()
         assert cur.lastrowid is not None  # INSERT always sets lastrowid
         return cur.lastrowid
+
+
+def update_design(design_id: int, name: str) -> bool:
+    with _lock:
+        cur = conn().execute(
+            "UPDATE designs SET name=? WHERE id=?", (name, design_id)
+        )
+        conn().commit()
+        return cur.rowcount > 0
 
 
 def get_design(design_id: int):

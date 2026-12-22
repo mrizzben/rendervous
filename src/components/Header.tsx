@@ -13,6 +13,7 @@ interface HeaderProps {
   modelId: string;
   onModelChange: (id: string) => void;
   serverKey: boolean;
+  projectName: string | null;
   onKeyChange?: () => void;
 }
 
@@ -21,6 +22,7 @@ export default function Header({
   modelId,
   onModelChange,
   serverKey,
+  projectName,
   onKeyChange,
 }: HeaderProps) {
   const [apiKey, setApiKey] = useState(() => storedKey());
@@ -41,6 +43,13 @@ export default function Header({
           src={brandLogo}
           alt="Rendervous — architectural visualization studio"
         />
+      </div>
+      <div
+        className="header-context"
+        title={projectName ? `Active project: ${projectName}` : "No active project"}
+      >
+        <span className="header-context-label">Project</span>
+        <span className="header-project">{projectName ?? "None"}</span>
       </div>
       <div className="grow" />
 

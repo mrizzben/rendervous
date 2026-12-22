@@ -1,16 +1,26 @@
-import type { Revision } from "../api";
+import { useState } from "react";
+import type { Revision, Settings } from "../api";
 import { fmtDate, shortModel } from "../api";
-import { BranchIcon, CompareIcon, SparklesIcon, XIcon } from "../icons";
+import {
+  BranchIcon,
+  CompareIcon,
+  InfoIcon,
+  SparklesIcon,
+  XIcon,
+} from "../icons";
+import RevisionDetail from "./RevisionDetail";
 
 interface FilmstripProps {
   revisions: Revision[];
   currentId: number | null;
   compare: number[];
   deleting: Set<number>;
+  vizSettings: Settings | null;
   onSetCurrent: (id: number) => void;
   onBranch: (id: number) => void;
   onCompare: (id: number) => void;
   onDelete: (id: number) => void;
+  onReuseSettings: (s: Settings) => void;
 }
 
 export default function Filmstrip({
@@ -18,12 +28,19 @@ export default function Filmstrip({
   currentId,
   compare,
   deleting,
+  vizSettings,
   onSetCurrent,
   onBranch,
   onCompare,
   onDelete,
+  onReuseSettings,
 }: FilmstripProps) {
+  const [detailId, setDetailId] = useState<number | null>(null);
   const sorted = [...revisions].sort((a, b) => a.id - b.id);
+  const detailRev =
+    detailId != null
+      ? revisions.find((r) => r.id === detailId) ?? null
+      : null;
 
   return (
     <section className="filmstrip">
@@ -52,7 +69,12 @@ export default function Filmstrip({
         </div>
       ) : (
         <div className="film-row">
-          {sorted.map((r) => (
+          {sorted.map((r) => {
+            const parent = r.parent_revision_id
+              ? revisions.find((x) => x.id === r.parent_revision_id) ?? null
+              : null;
+            const minorParent = r.label.includes(".") ? parent : null;
+            return (
             <div
               key={r.id}
               className={`film-cell ${r.id === currentId ? "current" : ""} ${compare.includes(r.id) ? "cmp" : ""}`}
@@ -66,6 +88,15 @@ export default function Filmstrip({
                 className="film-actions"
                 onClick={(e) => e.stopPropagation()}
               >
+                <button
+                  type="button"
+                  className="fa"
+                  aria-label="Revision details"
+                  title="Revision details: prompt, settings & lineage"
+                  onClick={() => setDetailId(r.id)}
+                >
+                  <InfoIcon size={12} />
+                </button>
                 <button
                   className="fa"
                   aria-label="Branch from this revision"
@@ -117,9 +148,29 @@ export default function Filmstrip({
                   )}
                 </div>
               </div>
+              {minorParent && (
+                <div
+                  className="film-lineage"
+                  title={`Minor revision derived from ${minorParent.label}`}
+                >
+                  ↳ from {minorParent.label}
+                </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
+      )}
+      {detailRev && (
+        <RevisionDetail
+          revision={detailRev}
+          revisions={revisions}
+          vizSettings={vizSettings}
+          onReuseSettings={onReuseSettings}
+          onBranch={onBranch}
+          onSetCurrent={onSetCurrent}
+          onClose={() => setDetailId(null)}
+        />
       )}
     </section>
   );

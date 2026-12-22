@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Design, ProjectSummary } from "../api";
-import { ACCEPTED_TYPES } from "../api";
+import { ACCEPTED_TYPES, fmtDate, fmtDay } from "../api";
 import {
   ArchiveIcon,
+  ChevronDownIcon,
   DotsIcon,
   PencilIcon,
   PlusIcon,
@@ -28,6 +29,7 @@ interface LeftRailProps {
   onDeleteProject: (id: number) => void;
   onArchiveDesign: (id: number, archived: boolean) => void;
   onDeleteDesign: (id: number) => void;
+  onRenameDesign: (id: number, name: string) => void;
 }
 
 export default function LeftRail({
@@ -48,12 +50,22 @@ export default function LeftRail({
   onDeleteProject,
   onArchiveDesign,
   onDeleteDesign,
+  onRenameDesign,
 }: LeftRailProps) {
   const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [renamingDesignId, setRenamingDesignId] = useState<number | null>(
+    null,
+  );
+  const [designRenameValue, setDesignRenameValue] = useState("");
+  const renameCancelled = useRef(false);
+  const [projOpen, setProjOpen] = useState(false);
+  const [projQuery, setProjQuery] = useState("");
+  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
+  const projMenuRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -75,6 +87,26 @@ export default function LeftRail({
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    if (!projOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        projMenuRef.current &&
+        !projMenuRef.current.contains(e.target as Node)
+      )
+        setProjOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProjOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [projOpen]);
+
   // After an import, bring the new design row into view and focus it once.
   useEffect(() => {
     if (addedDesignId == null || focusedRef.current === addedDesignId) return;
@@ -88,6 +120,32 @@ export default function LeftRail({
   }, [addedDesignId, designs]);
 
   const activeProject = projects.find((p) => p.id === projectId) ?? null;
+
+  // Duplicate project names get a stable numeric suffix ("Untitled Project 2").
+  const projectLabel = useMemo(() => {
+    const seen = new Map<string, number>();
+    const out = new Map<number, string>();
+    for (const p of projects) {
+      const n = (seen.get(p.name) ?? 0) + 1;
+      seen.set(p.name, n);
+      out.set(p.id, n === 1 ? p.name : `${p.name} ${n}`);
+    }
+    return out;
+  }, [projects]);
+
+  const visibleProjects = useMemo(() => {
+    const q = projQuery.trim().toLowerCase();
+    return projects.filter((p) => {
+      if (p.archived && !showArchivedProjects) return false;
+      const label = projectLabel.get(p.id) ?? p.name;
+      return !q || label.toLowerCase().includes(q);
+    });
+  }, [projects, projectLabel, projQuery, showArchivedProjects]);
+
+  const hasArchivedProjects = projects.some((p) => p.archived);
+  const activeProjectLabel = activeProject
+    ? projectLabel.get(activeProject.id) ?? activeProject.name
+    : null;
   const commitRename = () => {
     if (
       renaming &&
@@ -97,6 +155,22 @@ export default function LeftRail({
       onRenameProject(projectId!, renameValue.trim());
     }
     setRenaming(false);
+  };
+  const startDesignRename = (d: Design) => {
+    renameCancelled.current = false;
+    setRenamingDesignId(d.id);
+    setDesignRenameValue(d.name);
+  };
+  const commitDesignRename = () => {
+    if (renameCancelled.current) {
+      renameCancelled.current = false;
+      return;
+    }
+    const id = renamingDesignId;
+    const name = designRenameValue.trim();
+    const d = designs.find((x) => x.id === id);
+    if (id != null && name && name !== d?.name) onRenameDesign(id, name);
+    setRenamingDesignId(null);
   };
   const shownDesigns = showArchived
     ? designs
@@ -108,19 +182,98 @@ export default function LeftRail({
       <div className="rail-head">
         <div className="rail-title">Project</div>
         <div className="project-row">
-          <select
-            className="sel project-sel"
-            value={projectId ?? ""}
-            onChange={(e) => onProject(Number(e.target.value))}
-          >
-            {projects.length === 0 && <option value="">—</option>}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.archived ? " · archived" : ""}
-              </option>
-            ))}
-          </select>
+          <div className="proj-menu-wrap" ref={projMenuRef}>
+            <button
+              type="button"
+              className={`proj-trigger ${projOpen ? "open" : ""}`}
+              aria-haspopup="listbox"
+              aria-expanded={projOpen}
+              title={
+                activeProject
+                  ? `Active project: ${activeProjectLabel}`
+                  : "No project selected"
+              }
+              onClick={() => {
+                setProjQuery("");
+                setProjOpen((v) => !v);
+              }}
+            >
+              <span className="proj-trigger-name">
+                {activeProject ? activeProjectLabel : "No project"}
+                {activeProject?.archived ? " · archived" : ""}
+              </span>
+              <ChevronDownIcon size={14} className="proj-caret" />
+            </button>
+            {projOpen && (
+              <div className="proj-menu" role="listbox" aria-label="Select project">
+                <input
+                  className="inp proj-search"
+                  placeholder="Search projects…"
+                  aria-label="Search projects"
+                  value={projQuery}
+                  autoFocus
+                  onChange={(e) => setProjQuery(e.target.value)}
+                />
+                <div className="proj-list">
+                  {visibleProjects.length === 0 && (
+                    <div className="proj-none">
+                      {projects.length === 0
+                        ? "No projects yet."
+                        : "No projects match."}
+                    </div>
+                  )}
+                  {visibleProjects.map((p) => {
+                    const label = projectLabel.get(p.id) ?? p.name;
+                    const renders = p.render_count ?? p.visualization_count;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="option"
+                        aria-selected={p.id === projectId}
+                        className={`proj-item ${
+                          p.id === projectId ? "active" : ""
+                        }`}
+                        onClick={() => {
+                          onProject(p.id);
+                          setProjOpen(false);
+                        }}
+                      >
+                        <span className="proj-item-name">
+                          <span className="proj-item-title" title={p.name}>
+                            {label}
+                          </span>
+                          {p.archived && (
+                            <span className="proj-archived">archived</span>
+                          )}
+                        </span>
+                        <span className="proj-item-meta">
+                          {p.design_count} design
+                          {p.design_count === 1 ? "" : "s"} / {renders} render
+                          {renders === 1 ? "" : "s"}
+                        </span>
+                        <span className="proj-item-date">
+                          Created {fmtDay(p.created_at)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {hasArchivedProjects && (
+                  <label className="rail-archived-toggle proj-archived-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showArchivedProjects}
+                      onChange={(e) =>
+                        setShowArchivedProjects(e.target.checked)
+                      }
+                    />
+                    show archived projects
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
           {activeProject && (
             <div className="proj-menu-wrap" ref={menuRef}>
               <button
@@ -135,7 +288,7 @@ export default function LeftRail({
                 <DotsIcon size={15} />
               </button>
               {menuOpen && (
-                <div className="proj-menu" role="menu">
+                <div className="proj-menu proj-actions-menu" role="menu">
                   <button
                     type="button"
                     role="menuitem"
@@ -276,11 +429,12 @@ export default function LeftRail({
             data-design-id={d.id}
             className={`view-item ${d.id === designId ? "active" : ""} ${
               d.archived ? "archived-design" : ""
-            }`}
+            } ${renamingDesignId === d.id ? "renaming" : ""}`}
             role="button"
             tabIndex={0}
             onClick={() => onDesign(d.id)}
             onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
               if (e.key === "Enter" || e.key === " ") onDesign(d.id);
             }}
           >
@@ -292,13 +446,51 @@ export default function LeftRail({
               )}
             </div>
             <div className="view-info">
-              <strong>{d.name}</strong>
-              <small>
-                {d.visualizations[0]?.revisions.length ?? 0} render
-                {d.visualizations[0]?.revisions.length === 1 ? "" : "s"}
-              </small>
+              {renamingDesignId === d.id ? (
+                <input
+                  className="inp view-rename"
+                  value={designRenameValue}
+                  autoFocus
+                  aria-label="Rename design"
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setDesignRenameValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") {
+                      renameCancelled.current = true;
+                      setRenamingDesignId(null);
+                    }
+                  }}
+                  onBlur={commitDesignRename}
+                />
+              ) : (
+                <>
+                  <strong title={d.name}>{d.name}</strong>
+                  <small title={fmtDate(d.created_at)}>
+                    {(d.visualizations[0]?.revisions.length ?? 0) > 0
+                      ? `${d.visualizations[0].revisions.length} render${
+                          d.visualizations[0].revisions.length === 1 ? "" : "s"
+                        } · `
+                      : ""}
+                    {fmtDay(d.created_at)}
+                  </small>
+                </>
+              )}
             </div>
             <div className="view-actions">
+              <button
+                type="button"
+                className="rail-mini icon-only"
+                aria-label="Rename this design"
+                title="Rename this design"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  startDesignRename(d);
+                }}
+              >
+                <PencilIcon size={13} />
+              </button>
               <button
                 className="rail-mini icon-only"
                 aria-label={
