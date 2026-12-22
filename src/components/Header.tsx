@@ -74,7 +74,7 @@ export default function Header({
         <select
           value={modelId}
           onChange={(e) => onModelChange(e.target.value)}
-          title="OpenRouter image model used as the render engine"
+          title="OpenRouter image engine used for renders"
         >
           {models.length === 0 && (
             <option value="">loading render engines…</option>

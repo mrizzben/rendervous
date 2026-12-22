@@ -29,17 +29,11 @@ export default function Filmstrip({
     <section className="filmstrip">
       <div className="film-head">
         <span className="rail-title">Revisions</span>
-        {compare.length === 2 ? (
-          <span className="dim">
-            two selected — open Compare above the canvas
-          </span>
-        ) : (
-          <span className="dim">
-            {revisions.length === 0
-              ? "renders appear here — the first is the base"
-              : "click to make current · select two to compare"}
-          </span>
-        )}
+        <span className="dim">
+          {revisions.length === 0
+            ? "Revisions appear here — the first becomes current"
+            : "Click a revision below to make it current · click two to compare"}
+        </span>
       </div>
       {revisions.length === 0 ? (
         <div className="film-empty">
@@ -47,7 +41,7 @@ export default function Filmstrip({
             <SparklesIcon size={15} />
           </span>
           <span>
-            No renders yet. Tune the Visualize panel and press Render.
+            No revisions yet. Tune the Visualize panel and press Render.
           </span>
         </div>
       ) : (

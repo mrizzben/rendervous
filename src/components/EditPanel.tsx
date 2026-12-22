@@ -16,6 +16,7 @@ import { isDirty } from "../lib/imageEdit";
  *  upstream (App) which stores the result as a new minor revision. */
 interface EditPanelProps {
   ops: EditOps;
+  showOriginal: boolean; // preview the untouched render on the stage
   disabled: boolean; // no current render to edit
   busy: boolean;
   regionTool: boolean; // AI region-select tool active on the stage
@@ -65,6 +66,7 @@ const REGION_TOOLS = [
 
 export default function EditPanel({
   ops,
+  showOriginal,
   disabled,
   busy,
   regionTool,
@@ -89,7 +91,7 @@ export default function EditPanel({
     <aside className="controls edit-panel">
       <div className="ctl-head">
         <span className="rail-title">Edit</span>
-        <span className="dim">model-free · instant</span>
+        <span className="dim">engine-free · instant</span>
       </div>
 
       {disabled ? (
@@ -116,8 +118,7 @@ export default function EditPanel({
               aria-label={title}
               onClick={() => {
                 const next = (ops.rotate + id) % 360;
-                const rot = (next === 90 ? 90 : next === 180 ? 180 : next === 270 ? 270 : 0) as 0 | 90 | 180 | 270;
-                onChange({ rotate: rot });
+                onChange({ rotate: next as 0 | 90 | 180 | 270 });
               }}
             >
               <Icon size={14} strokeWidth={1.7} aria-hidden="true" />
@@ -126,6 +127,7 @@ export default function EditPanel({
           <button
             type="button"
             className={`chip tool-with-label ${ops.flipH ? "active" : ""}`}
+            aria-pressed={ops.flipH}
             disabled={off}
             onClick={() => onChange({ flipH: !ops.flipH })}
           >
@@ -135,6 +137,7 @@ export default function EditPanel({
           <button
             type="button"
             className={`chip tool-with-label ${ops.flipV ? "active" : ""}`}
+            aria-pressed={ops.flipV}
             disabled={off}
             onClick={() => onChange({ flipV: !ops.flipV })}
           >
@@ -153,6 +156,7 @@ export default function EditPanel({
               key={key}
               type="button"
               className={`chip tool-with-label ${regionTool && shapeTool === key ? "active" : ""}`}
+              aria-pressed={regionTool && shapeTool === key}
               disabled={off}
               onClick={() => onShapeTool(key)}
               title={title}
@@ -178,7 +182,10 @@ export default function EditPanel({
             <span className="fid-val">{disp(s.id)}</span>
           </div>
           <input
+            id={`edit-${s.id}`}
             type="range"
+            aria-label={s.label}
+            aria-valuetext={disp(s.id)}
             min={s.min}
             max={s.max}
             value={ops[s.id]}
@@ -193,15 +200,12 @@ export default function EditPanel({
           <button
             type="button"
             className="btn-edit-cancel"
+            aria-pressed={showOriginal}
             disabled={!dirty || off}
-            onPointerDown={(e) => {
-              if (e.button === 0) onHoldOriginal(true);
-            }}
-            onPointerUp={() => onHoldOriginal(false)}
-            onPointerLeave={() => onHoldOriginal(false)}
-            title="Hold to preview the original render on the stage"
+            onClick={() => onHoldOriginal(!showOriginal)}
+            title="Preview the original render on the stage"
           >
-            Hold&nbsp;original
+            Show&nbsp;original
           </button>
           <button
             type="button"
@@ -221,8 +225,8 @@ export default function EditPanel({
           {busy ? "Saving…" : "Apply edit"}
         </button>
         <div className="dim ctl-note">
-          Applies to the current render and is stored as the next minor version
-          (v2 → v2.1) — instant, no engine cost.
+          Applies to the current render and is saved as a new revision —
+          instant, no engine cost.
         </div>
       </div>
     </aside>

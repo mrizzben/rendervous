@@ -652,8 +652,15 @@ textarea:focus {
 .pf-head:active {
   cursor: grabbing;
 }
-.pf-head .rail-title {
+.pf-head .rail-title,
+.pf-set {
   pointer-events: none;
+}
+.pf-set {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pf-min {
   margin-left: auto;
@@ -865,6 +872,11 @@ textarea:focus {
 .btn-edit-cancel:hover {
   color: #63e6be;
   border-color: #63e6be;
+}
+.btn-edit-cancel[aria-pressed="true"] {
+  color: #63e6be;
+  border-color: #63e6be;
+  border-style: solid;
 }
 
 /* edit panel (right column in Edit mode) */
